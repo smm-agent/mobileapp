@@ -35,6 +35,8 @@ kotlin {
             implementation(libs.media3.ui)
         }
         wasmJsMain.dependencies { implementation(libs.kotlinx.browser) }
+        val desktopTest by getting
+        desktopTest.dependencies { implementation(kotlin("test")) }
     }
 }
 
