@@ -10,3 +10,4 @@ kotlin-js-store/
 *.keystore
 # The Superizer checkout linked in for the composite build (settings.gradle.kts)
 /superizer
+__pycache__/
