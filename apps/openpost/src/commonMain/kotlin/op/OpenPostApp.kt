@@ -24,6 +24,7 @@ import openpost.contract.PhotoEditorConfig
 import openpost.contract.VideoEditorConfig
 import openpost.data.OpClient
 import openpost.data.OpJson
+import kotlinx.serialization.builtins.serializer
 import openpost.data.connectionFor
 
 /** OpenPost: projects, review, content, tasks, media and settings of every connected server. */
@@ -78,6 +79,10 @@ internal class OpenPostInstance(
     private val linked = config.at != null
 
     override suspend fun onLaunch() {
+        runtime.storage.get(SEEN)?.let { raw ->
+            runCatching { OpJson.decodeFromString(seenSerializer, raw) }.getOrNull()?.let { store.seenAt.putAll(it) }
+        }
+        store.onSeen = { seen -> runtime.scope.launch { runtime.storage.set(SEEN, OpJson.encodeToString(seenSerializer, seen)) } }
         if (!linked) {
             runtime.storage.get(PLACE)?.let { raw ->
                 runCatching { OpJson.decodeFromString(AppState.Saved.serializer(), raw) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
@@ -129,5 +134,7 @@ internal class OpenPostInstance(
 
     private companion object {
         const val PLACE = "place"
+        const val SEEN = "seen"
+        val seenSerializer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
     }
 }

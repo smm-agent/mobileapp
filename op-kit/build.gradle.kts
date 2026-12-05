@@ -29,6 +29,8 @@ kotlin {
             api(libs.kotlinx.datetime)
         }
         androidMain.dependencies {
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.zxing.android)
             implementation(libs.media3.exoplayer)
             implementation(libs.media3.ui)
         }

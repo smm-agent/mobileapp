@@ -1,5 +1,7 @@
 package op
 
+import openpost.contract.OpLinks
+
 /**
  * The only place an address is written. The path is the URL hash and, later, the app's deep link: every screen
  * opens from a forwarded link. A project's screens name the connection and the project in the path
@@ -15,13 +17,9 @@ sealed interface Route {
     /** The one feed of notifications of every server and account; [f] — a connection, [kind] — a kind of event. */
     data class Notifications(val f: String? = null, val kind: String? = null) : Route
     data object NotifySettings : Route
-    /** The phone's lock screen with OpenPost's pushes: a picture for the presentation, each push opens its screen. */
-    data object Lock : Route
     data class Connections(val item: String? = null) : Route
-    /** Adding a connection. [step]: scan | manual | confirm. */
-    data class Connect(val step: String = "scan") : Route
-    /** The web version's profile with the QR the app scans — a desktop page, shown for the story's first step. */
-    data object WebProfile : Route
+    /** Adding a connection. [step]: scan | manual | password. A QR fills [server], [code] and [name]. */
+    data class Connect(val step: String = "scan", val server: String? = null, val code: String? = null, val name: String? = null) : Route
 
     // ── one project of one connection ──
     sealed interface InProject : Route {
@@ -30,8 +28,8 @@ sealed interface Route {
     }
 
     data class Home(override val conn: String, override val project: String) : InProject
-    /** The queue. [f]: null | post | video | story. */
-    data class Review(override val conn: String, override val project: String, val f: String? = null) : InProject
+    /** The queue. [f]: null | post | video | story; [revise] — the variant whose «На доработку» is open. */
+    data class Review(override val conn: String, override val project: String, val f: String? = null, val revise: String? = null) : InProject
     /** A publication on one platform. [view]: null | preview | history | time | revise | edit. */
     data class Pub(override val conn: String, override val project: String, val pub: String, val net: String? = null, val view: String? = null, val v: Int? = null) : InProject
     /** Marks on a variant's picture. */
@@ -73,13 +71,11 @@ fun Route.path(): String = when (this) {
     Route.Summary -> "summary"
     is Route.Notifications -> "notifications" + query("f" to f, "kind" to kind)
     Route.NotifySettings -> "notifications/settings"
-    Route.Lock -> "lock"
     is Route.Connections -> "connections" + query("item" to item)
-    is Route.Connect -> "connect/$step"
-    Route.WebProfile -> "web/profile"
+    is Route.Connect -> "connect/$step" + query("server" to server?.let { OpLinks.encode(it) }, "code" to code, "name" to name?.let { OpLinks.encode(it) })
     is Route.InProject -> "c/$conn/p/$project/" + when (this) {
         is Route.Home -> "home"
-        is Route.Review -> "review" + query("f" to f)
+        is Route.Review -> "review" + query("f" to f, "revise" to revise)
         is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v)
         is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view)
         is Route.Content -> "content" + (view?.let { "/$it" } ?: "") + query("day" to day, "f" to f, "item" to item)
@@ -103,7 +99,7 @@ fun parseRoute(path: String, fallback: Route): Route {
         val pr = p[3]
         val a = p.getOrNull(5)
         return when (p.getOrNull(4)) {
-            "review" -> Route.Review(c, pr, q["f"])
+            "review" -> Route.Review(c, pr, q["f"], q["revise"])
             "pub" -> when {
                 a == null -> Route.Review(c, pr)
                 p.lastOrNull() == "edits" && p.size >= 8 -> Route.Edits(c, pr, a, p[6], p.getOrNull(7)?.removePrefix("v")?.toIntOrNull(), q["t"]?.toIntOrNull(), q["note"], q["view"])
@@ -127,10 +123,8 @@ fun parseRoute(path: String, fallback: Route): Route {
         "projects" -> Route.Projects(q["f"])
         "summary" -> Route.Summary
         "notifications" -> if (p.getOrNull(1) == "settings") Route.NotifySettings else Route.Notifications(q["f"], q["kind"])
-        "lock" -> Route.Lock
         "connections" -> Route.Connections(q["item"])
-        "connect" -> Route.Connect(p.getOrNull(1) ?: "scan")
-        "web" -> Route.WebProfile
+        "connect" -> Route.Connect(p.getOrNull(1) ?: "scan", q["server"]?.let(::percentDecode), q["code"], q["name"]?.let(::percentDecode))
         else -> fallback
     }
 }
@@ -157,7 +151,7 @@ fun Tab.route(conn: String, project: String): Route = when (this) {
 }
 
 /** Screens that take the whole window and draw no navigation of the app around themselves. */
-val Route.focused: Boolean get() = this is Route.Edits || this is Route.Lock || this is Route.WebProfile || (this is Route.Connect && step == "scan")
+val Route.focused: Boolean get() = this is Route.Edits || (this is Route.Connect && step == "scan")
 
 /**
  * A record opened from a list. On a phone it replaces the tab bar with its own actions and gets a way back in
@@ -190,3 +184,20 @@ val Route.screen: String
         is Route.Content -> "content"
         else -> path().substringBefore('?')
     }
+
+/** The reverse of [OpLinks.encode]. */
+fun percentDecode(value: String): String {
+    val out = mutableListOf<Byte>()
+    var i = 0
+    while (i < value.length) {
+        val hex = if (value[i] == '%' && i + 2 < value.length) value.substring(i + 1, i + 3).toIntOrNull(16) else null
+        if (hex != null) {
+            out += hex.toByte()
+            i += 3
+        } else {
+            value[i].toString().encodeToByteArray().forEach { out += it }
+            i++
+        }
+    }
+    return out.toByteArray().decodeToString()
+}

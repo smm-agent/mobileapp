@@ -37,11 +37,19 @@ public data class AccountBrief(
     val language: String? = null,
 )
 
+/** Frames of a video in one sprite: [count] tiles of [tileW]×[tileH], [cols] in a row, one every [intervalSec]. */
+@Serializable
+public data class Storyboard(val url: String, val intervalSec: Double = 1.0, val count: Int = 0, val cols: Int = 1, val rows: Int = 1, val tileW: Int = 0, val tileH: Int = 0)
+
+@Serializable
+public data class Waveform(val bucketSec: Double = 0.05, val peaks: List<Float> = emptyList())
+
 @Serializable
 public data class MediaAv(
     val durationSec: Double? = null,
     val width: Int? = null,
     val height: Int? = null,
+    val storyboard: Storyboard? = null,
 )
 
 @Serializable
@@ -59,6 +67,7 @@ public data class Media(
     val url: String = "",
     val previewUrl: String? = null,
     val av: MediaAv? = null,
+    val waveform: Waveform? = null,
     val createdAt: String = "",
 ) {
     val isVideo: Boolean get() = kind == "video" || mimeType.startsWith("video/")

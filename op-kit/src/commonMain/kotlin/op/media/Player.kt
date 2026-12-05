@@ -51,6 +51,9 @@ internal interface PlayerEngine {
     fun seekTo(ms: Long)
 }
 
-/** The picture of a video at [url], drawn to fit, black around it; no controls of its own. */
+/**
+ * The picture of a video at [url], drawn to fit, black around it; no controls of its own. [covered]: something of
+ * the app lies over it (a dialog) — in a browser the HTML element would show through it, so it is taken away.
+ */
 @Composable
-expect fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier = Modifier)
+expect fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier = Modifier, covered: Boolean = false)

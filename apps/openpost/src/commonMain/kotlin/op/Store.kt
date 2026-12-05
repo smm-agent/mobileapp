@@ -17,7 +17,11 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import openpost.contract.OpConnection
 import openpost.data.OpClient
+import openpost.data.Notification
 import openpost.data.Project
+import openpost.data.live
+import openpost.data.notifications
+import openpost.data.openQuestions
 
 /**
  * What the screens share: the connections, each one's projects with their counters, and a [version] every
@@ -52,10 +56,63 @@ class OpStore(val client: OpClient, val scope: CoroutineScope) {
     fun firstProject(): Pair<String, String>? =
         session.connections.value.firstNotNullOfOrNull { c -> projects[c.id]?.firstOrNull()?.let { c.id to it.id } }
 
+    /** conn → its notifications, newest first. «Read» is this device's own: what is newer than [seenAt] is unread. */
+    val notices = mutableStateMapOf<String, List<Notification>>()
+
+    /** conn → the instant up to which the person has seen the feed. */
+    val seenAt = mutableStateMapOf<String, String>()
+
+    private var pending: kotlinx.coroutines.Job? = null
+
+    /** The counters of the bell and the summary: notifications and open questions of every connection. */
+    suspend fun refreshInbox() = coroutineScope {
+        var asking = 0
+        session.connections.value.map { c ->
+            async {
+                client.notifications(c.id).onSuccess { notices[c.id] = it }
+                client.openQuestions(c.id).onSuccess { asking += it.size }
+            }
+        }.awaitAll()
+        questions = asking
+        count()
+    }
+
+    private fun count() {
+        unread = notices.entries.sumOf { (conn, list) -> list.count { it.createdAt > (seenAt[conn] ?: "") } }
+    }
+
+    /** The feed was looked at: everything in it is read. */
+    fun markSeen() {
+        notices.forEach { (conn, list) -> list.maxOfOrNull { it.createdAt }?.let { seenAt[conn] = it } }
+        count()
+        onSeen(seenAt.toMap())
+    }
+
+    var onSeen: (Map<String, String>) -> Unit = {}
+
+    /**
+     * Listens to every connection's live stream while the app is on screen; a burst of events is one reload.
+     * Call again when the connections change: the previous listeners are cancelled.
+     */
+    suspend fun listen() = coroutineScope {
+        session.connections.value.filter { it.signedIn }.forEach { c ->
+            launch {
+                client.live(c.id).collect {
+                    pending?.cancel()
+                    pending = scope.launch {
+                        kotlinx.coroutines.delay(400)
+                        changed()
+                    }
+                }
+            }
+        }
+    }
+
     /** Something changed on a server: every screen on view reloads, the projects' counters too. */
     fun changed() {
         version++
         scope.launch { refreshProjects() }
+        scope.launch { refreshInbox() }
     }
 
     suspend fun refreshProjects() = coroutineScope {

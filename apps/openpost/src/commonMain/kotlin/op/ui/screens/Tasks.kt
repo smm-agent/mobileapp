@@ -1,0 +1,302 @@
+package op.ui.screens
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ClipboardCheck
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageCircle
+import com.composables.icons.lucide.Plus
+import cx.m42.superizer.kit.Button
+import cx.m42.superizer.kit.ButtonSize
+import cx.m42.superizer.kit.ButtonVariant
+import cx.m42.superizer.kit.ChoiceItem
+import cx.m42.superizer.kit.Icon
+import cx.m42.superizer.kit.Input
+import cx.m42.superizer.kit.Kit
+import cx.m42.superizer.kit.SwitchItem
+import cx.m42.superizer.kit.Text
+import cx.m42.superizer.kit.TextVariant
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import op.LocalApp
+import op.LocalStore
+import op.Route
+import op.i18n.tr
+import op.mark
+import op.rememberLoad
+import op.theme.Type
+import op.ui.kit.Chip
+import op.ui.kit.EmptyState
+import op.ui.kit.Nets
+import op.ui.kit.Panel
+import op.ui.kit.RowLine
+import op.ui.kit.TaskStatus
+import op.ui.kit.Tone
+import op.ui.kit.ago
+import op.ui.kit.color
+import op.ui.kit.compact
+import op.ui.kit.formatLabel
+import op.ui.parts.ChipRow
+import op.ui.parts.Label
+import op.ui.parts.Line
+import op.ui.parts.NetBadge
+import op.ui.parts.Progress
+import op.ui.parts.Screen
+import op.ui.parts.Seg
+import op.ui.parts.TaskPill
+import op.ui.parts.Top
+import openpost.data.Task
+import openpost.data.TaskQuestion
+import openpost.data.accounts
+import openpost.data.answerQuestion
+import openpost.data.cancelTask
+import openpost.data.chunks
+import openpost.data.completeTask
+import openpost.data.createTask
+import openpost.data.postTypes
+import openpost.data.task
+import openpost.data.tasks
+import openpost.data.topics
+import openpost.data.vars
+
+private fun taskType(t: String): String = when (t) {
+    "generate" -> tr("Подготовка поста")
+    "revise" -> tr("Доработка")
+    "publish" -> tr("Публикация")
+    "update_listing" -> tr("Обновление карточки")
+    "verify" -> tr("Проверка выхода")
+    "unschedule" -> tr("Снятие из очереди")
+    "check_feedback" -> tr("Проверка отзывов")
+    "manual" -> tr("Напоминание человеку")
+    else -> t
+}
+
+private fun matches(t: Task, f: String?): Boolean = when (f) {
+    "running" -> t.status == "claimed"
+    "queued" -> t.status == "pending"
+    "failed" -> t.status == "failed"
+    else -> true
+}
+
+/** 03 — the tasks of the agents: a list with filters, or a board by status. */
+@Composable
+fun TasksScreen(r: Route.Tasks) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val l = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
+    Screen {
+        Top(tr("Задания"), l.value?.let { tr("всего: {0}", it.total) }, back = false) {
+            Button(tr("Новое"), onClick = { app.go(Route.TaskNew(r.conn, r.project)) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-task"))
+        }
+        Seg(listOf("list" to tr("Список"), "board" to tr("Доска")), r.view ?: "list", { app.go(r.copy(view = it.takeIf { v -> v == "board" })) })
+        Loads(l) { page ->
+            val all = page.items
+            if (r.view == "board") {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    listOf("pending", "claimed", "done", "failed").forEach { status ->
+                        Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Label(TaskStatus.label(status) + " · " + all.count { it.status == status })
+                            all.filter { it.status == status }.take(20).forEach { t ->
+                                Panel(Modifier.mark("task:${t.id}"), onClick = { app.go(Route.Task(r.conn, r.project, t.id)) }, gap = 6.dp) {
+                                    Text(t.title, style = Type.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    Text(taskType(t.type), style = Type.caption, color = Kit.colors.mutedForeground)
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ChipRow {
+                    listOf(null to tr("Все"), "running" to tr("В работе"), "queued" to tr("В очереди"), "failed" to tr("Ошибки")).forEach { (key, label) ->
+                        Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key) })
+                    }
+                }
+                val list = all.filter { matches(it, r.f) }
+                if (list.isEmpty()) EmptyState(Lucide.ClipboardCheck, tr("Заданий нет"), tr("Здесь появятся задания агентов"))
+                else Panel(flush = true, gap = 0.dp) {
+                    list.forEachIndexed { i, t ->
+                        if (i > 0) RowLine(inset = 16.dp)
+                        Column(Modifier.fillMaxWidth().mark("task:${t.id}").opTap { app.go(Route.Task(r.conn, r.project, t.id)) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t.title, Modifier.weight(1f), style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (t.openQuestionCount > 0) Icon(Lucide.MessageCircle, tr("Вопрос агента"), size = 16.dp, tint = Tone.Warn.color())
+                                TaskPill(t.status, asking = t.openQuestionCount > 0)
+                            }
+                            Text(listOfNotNull(taskType(t.type), t.workerName, t.progress?.percent?.let { "$it%" }).joinToString(" · "), style = Type.caption, color = Kit.colors.mutedForeground)
+                            if (t.status == "claimed") t.progress?.percent?.let { Progress(it / 100f, Tone.Brand.color()) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The agent's question with its options and a field of one's own. */
+@Composable
+private fun QuestionPanel(conn: String, q: TaskQuestion) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var selected by remember(q.id) { mutableStateOf(emptySet<String>()) }
+    var text by remember(q.id) { mutableStateOf("") }
+    var busy by remember(q.id) { mutableStateOf(false) }
+    Panel(title = q.header ?: tr("Вопрос агента"), gap = 10.dp) {
+        Text(q.question, Modifier.mark("question-text"), style = Type.bodyMedium)
+        q.options.forEach { o ->
+            ChoiceItem(o.label, o.label in selected, {
+                selected = if (q.multiSelect) { if (o.label in selected) selected - o.label else selected + o.label } else setOf(o.label)
+            }, Modifier.mark("option:${o.label}"), description = o.description)
+        }
+        if (q.allowOther || q.options.isEmpty()) Input(text, { text = it }, Modifier.fillMaxWidth().mark("answer-text"), placeholder = tr("Свой ответ"), singleLine = false, minLines = 2)
+        Button(tr("Ответить"), enabled = (selected.isNotEmpty() || text.isNotBlank()) && !busy, loading = busy, modifier = Modifier.mark("answer-send"), onClick = {
+            busy = true
+            store.scope.launch {
+                store.client.answerQuestion(conn, q.id, selected.toList(), text.trim().ifEmpty { null })
+                    .onSuccess { store.changed(); app.toast(tr("Ответ отправлен агенту")) }
+                    .onFailure { app.toasts.error(it) }
+                busy = false
+            }
+        })
+    }
+}
+
+/** 04 — a task: the stages of the agent, its question, the attached chunks, the publication, the log. */
+@Composable
+fun TaskScreen(r: Route.Task) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val l = rememberLoad(r.conn, r.task) { store.client.task(r.conn, r.task) }
+    Screen {
+        Top(l.value?.task?.title ?: tr("Задание"), l.value?.task?.let { taskType(it.type) })
+        Loads(l) { c ->
+            val t = c.task
+            val open = c.questions.filter { it.status == "open" }
+            Panel(gap = 10.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    TaskPill(t.status, asking = open.isNotEmpty())
+                    Text(listOfNotNull(t.workerName, t.lastActivityAt?.let { tr("активность {0} назад", ago(it, kotlin.time.Clock.System.now().toEpochMilliseconds())) }).joinToString(" · "), Modifier.weight(1f), style = Type.caption, color = Kit.colors.mutedForeground)
+                }
+                t.progress?.percent?.let { Progress(it / 100f, Tone.Brand.color()) }
+                t.progress?.stages?.forEach { s ->
+                    val mark = when (s.status) { "done" -> "✓"; "active" -> "•"; "failed" -> "×"; "skipped" -> "–"; else -> "○" }
+                    Text("$mark  ${s.title}", style = Type.bodyMedium, color = if (s.status == "pending") Kit.colors.mutedForeground else Kit.colors.foreground)
+                }
+                t.instructions?.takeIf { it.isNotBlank() }?.let { Text(it, style = Type.caption, color = Kit.colors.mutedForeground) }
+                t.lastError?.let { Text(it, style = Type.caption, color = Kit.colors.destructive) }
+            }
+            open.forEach { QuestionPanel(r.conn, it) }
+            c.questions.filter { it.status == "answered" }.forEach { q ->
+                Panel(title = tr("Отвеченный вопрос"), gap = 6.dp) {
+                    Text(q.question, style = Type.bodyMedium)
+                    Text(listOfNotNull(q.answer?.selected?.joinToString()?.takeIf { it.isNotEmpty() }, q.answer?.text).joinToString(" — "), Modifier.mark("answered"), style = Type.caption, color = Kit.colors.mutedForeground)
+                }
+            }
+            val pub = c.publication
+            Panel(flush = true, gap = 0.dp) {
+                if (pub != null) Line(tr("Публикация"), Modifier.mark("task-pub"), sub = pub.name, chevron = true, onClick = { app.go(Route.Pub(r.conn, r.project, pub.id, c.variant?.id)) })
+                c.accounts.forEach { a ->
+                    RowLine(inset = 16.dp)
+                    Line(a.name, sub = Nets.of(a.socialNetwork).title, leading = { NetBadge(a.socialNetwork) })
+                }
+            }
+            if (c.chunks.isNotEmpty()) Panel(title = tr("Чанки"), flush = true) {
+                c.chunks.forEach { Line(it.name, sub = listOfNotNull(it.version?.let { v -> tr("версия {0}", v) }, it.note).joinToString(" · ")) }
+            }
+            if (c.log.isNotEmpty()) Panel(title = tr("Журнал"), gap = 8.dp) {
+                c.log.takeLast(30).forEach { e ->
+                    Text(ago(e.createdAt, kotlin.time.Clock.System.now().toEpochMilliseconds()) + " · " + e.message, style = Type.caption, color = if (e.level == "error") Kit.colors.destructive else Kit.colors.mutedForeground)
+                }
+            }
+            if (t.status == "pending" || t.status == "claimed") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun act(block: suspend () -> Result<Unit>, done: String) {
+                    store.scope.launch { block().onSuccess { store.changed(); app.toast(done) }.onFailure { app.toasts.error(it) } }
+                }
+                Button(tr("Отменить задание"), variant = ButtonVariant.Outline, modifier = Modifier.mark("task-cancel"), onClick = { act({ store.client.cancelTask(r.conn, t.id) }, tr("Задание отменено")) })
+                if (t.type == "manual") Button(tr("Сделано"), onClick = { act({ store.client.completeTask(r.conn, t.id) }, tr("Отмечено выполненным")) })
+            }
+        }
+    }
+}
+
+/** 05 — a new task: what to do, the post type, the platform to try first, the topic, chunks, the time. */
+@Composable
+fun TaskNewScreen(r: Route.TaskNew) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val accounts = rememberLoad(r.conn, r.project, "accounts") { store.client.accounts(r.conn, r.project) }
+    val types = rememberLoad(r.conn, r.project, "types") { store.client.postTypes(r.conn, r.project) }
+    val topics = rememberLoad(r.conn, r.project, "topics") { store.client.topics(r.conn, r.project) }
+    val chunks = rememberLoad(r.conn, r.project, "chunks") { store.client.chunks(r.conn, r.project) }
+    var text by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf<String?>(null) }
+    var prototype by remember { mutableStateOf<String?>(null) }
+    var topic by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    val postType = types.value?.firstOrNull { it.id == type } ?: types.value?.firstOrNull { it.isDefault } ?: types.value?.firstOrNull()
+    val platforms = accounts.value.orEmpty().filter { it.isActive && (postType == null || it.id in postType.accountIds) }
+    Screen {
+        Top(tr("Новое задание"), store.project(r.conn, r.project)?.name)
+        Panel(title = tr("Что сделать"), gap = 10.dp) {
+            Input(text, { text = it }, Modifier.fillMaxWidth().mark("task-text"), placeholder = tr("Например: пост о новой функции доставки"), singleLine = false, minLines = 4)
+        }
+        Panel(title = tr("Тип поста"), gap = 10.dp) {
+            ChipRow { types.value.orEmpty().forEach { t -> Chip(t.name, postType?.id == t.id, { type = t.id; prototype = null }, Modifier.mark("type:${t.id}")) } }
+            Label(tr("Сначала на одной площадке"))
+            Text(tr("Агент сделает пост для неё; после вашего утверждения — для остальных."), style = Type.caption, color = Kit.colors.mutedForeground)
+            ChipRow { platforms.forEach { a -> Chip(Nets.of(a.socialNetwork).title, prototype == a.id, { prototype = a.id }, Modifier.mark("platform:${a.id}")) } }
+        }
+        Panel(title = tr("Тема"), gap = 10.dp) {
+            ChipRow {
+                Chip(tr("Без темы"), topic == null, { topic = null })
+                topics.value.orEmpty().forEach { t -> Chip(t.name, topic == t.id, { topic = t.id }, Modifier.mark("topic:${t.id}")) }
+            }
+        }
+        val usable = chunks.value.orEmpty().filter { it.isActive }
+        if (usable.isNotEmpty()) Panel(title = tr("Чанки"), gap = 4.dp) {
+            usable.forEach { c -> SwitchItem(c.name, c.id in picked, { on -> picked = if (on) picked + c.id else picked - c.id }, Modifier.mark("chunk:${c.id}")) }
+        }
+        Button(tr("Создать задание"), modifier = Modifier.fillMaxWidth().mark("task-create"), enabled = text.isNotBlank() && prototype != null && !busy, loading = busy, onClick = {
+            busy = true
+            val first = prototype!!
+            val input = vars(
+                *listOfNotNull(
+                    "projectId" to r.project,
+                    "type" to "generate",
+                    "title" to text.trim().lineSequence().first().take(80),
+                    "instructions" to text.trim(),
+                    postType?.let { "postTypeId" to it.id },
+                    "accountIds" to JsonArray((postType?.accountIds ?: listOf(first)).map { JsonPrimitive(it) }),
+                    "prototypeAccountId" to first,
+                    topic?.let { "topicId" to it },
+                    picked.takeIf { it.isNotEmpty() }?.let { "chunkIds" to it.toList() },
+                ).toTypedArray(),
+            )
+            store.scope.launch {
+                store.client.createTask(r.conn, input)
+                    .onSuccess { store.changed(); app.go(Route.Task(r.conn, r.project, it.id)); app.toast(tr("Задание создано")) }
+                    .onFailure { app.toasts.error(it) }
+                busy = false
+            }
+        })
+        if (prototype == null) Text(tr("Выберите площадку, с которой начать"), variant = TextVariant.Muted)
+    }
+}

@@ -2,7 +2,11 @@
 
 package op.media
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,7 +20,7 @@ import org.w3c.dom.HTMLVideoElement
  * cannot send an Authorization header.
  */
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean) {
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
             setAttribute("playsinline", "")
@@ -67,5 +71,9 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
         onDispose { }
     }
 
-    WebElementView(factory = { video }, modifier = modifier)
+    // The element is kept (and its place in the video) while it is off the page.
+    if (covered) {
+        LaunchedEffect(Unit) { video.pause() }
+        Box(modifier.background(Color.Black))
+    } else WebElementView(factory = { video }, modifier = modifier)
 }

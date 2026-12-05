@@ -152,9 +152,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     val app = LocalApp.current
     val clipboard = LocalClipboardManager.current
     val phone = compact
-    var revise by remember { mutableStateOf(false) }
-    var decline by remember { mutableStateOf(false) }
-    Screen(bottom = { Decision(r, p, v, { revise = true }, { decline = true }) }) {
+    Screen(bottom = { Decision(r, p, v, { app.go(r.copy(net = v.id, view = "revise")) }, { app.go(r.copy(net = v.id, view = "decline")) }) }) {
         Top(p.name, listOfNotNull(p.topic?.name, whenText(v.effectiveScheduledAt ?: p.scheduledAt)).joinToString(" · ")) {
             RoundKey(Lucide.Link, tr("Ссылка"), "link") { clipboard.setText(AnnotatedString(shareLink(r.copy(net = v.id)))); app.toast(tr("Ссылка скопирована")) }
         }
@@ -187,8 +185,9 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
             Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Side(r, p, v) }
         }
     }
-    if (revise) ReviseDialog(r.conn, p, v) { revise = false }
-    if (decline) DeclineDialog(r.conn, p, v) { decline = false }
+    // Dialogs are views of the route: each has its own link.
+    if (r.view == "revise" && v.status == "pending_review") ReviseDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
+    if (r.view == "decline" && v.status == "pending_review") DeclineDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
     if (r.view == "time") TimeDialog(r.conn, v) { app.go(r.copy(view = null)) }
 }
 

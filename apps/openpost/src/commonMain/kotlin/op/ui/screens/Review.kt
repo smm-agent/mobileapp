@@ -184,10 +184,10 @@ fun DeclineDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Uni
 fun ReviewScreen(r: Route.Review) {
     val app = LocalApp.current
     val store = LocalStore.current
-    var revise by remember { mutableStateOf<Pair<Publication, Variant>?>(null) }
     val q = rememberLoad(r.conn, r.project) { store.client.reviewQueue(r.conn, r.project) }
     val all = q.value?.groups.orEmpty().flatMap { g -> g.variants.filter { it.status == "pending_review" }.map { g.publication to it } }
     val list = all.filter { matches(it.second, r.f) }
+    val revising = all.firstOrNull { it.second.id == r.revise }
     val now = remember(q.value) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
     Screen {
         Top(tr("Согласование"), if (all.isEmpty()) null else plural(all.size, "вариант ждёт решения", "варианта ждут решения", "вариантов ждут решения", "variant awaits your decision", "variants await your decision"))
@@ -203,11 +203,11 @@ fun ReviewScreen(r: Route.Review) {
                 if (all.isEmpty()) tr("Всё согласовано") else tr("Здесь пусто"),
                 if (all.isEmpty()) tr("Новые варианты появятся здесь, когда агенты их подготовят.") else tr("В этом виде ничего не ждёт."),
             ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Content(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
-            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v) }, { revise = p to v }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
-            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v) }, { revise = p to v }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
+            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
+            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
         }
     }
-    revise?.let { (p, v) -> ReviseDialog(r.conn, p, v) { revise = null } }
+    revising?.let { (p, v) -> ReviseDialog(r.conn, p, v) { app.go(r.copy(revise = null)) } }
 }
 
 @Composable

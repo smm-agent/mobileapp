@@ -43,7 +43,11 @@ internal fun OpRoot(instance: OpenPostInstance) {
     I18n.lang = if (lang.startsWith("en")) "en" else "ru"
     val connections by store.session.connections.collectAsState()
     // A connection added, removed or signed in again: its projects are read.
-    LaunchedEffect(connections.map { it.id to it.signedIn }) { store.refreshProjects() }
+    LaunchedEffect(connections.map { it.id to it.signedIn }) {
+        store.refreshProjects()
+        store.refreshInbox()
+        store.listen()
+    }
     val coil = CoilContext.current
     val pictures = remember(store) {
         Pictures(
@@ -73,7 +77,7 @@ internal fun OpRoot(instance: OpenPostInstance) {
                 SystemBackHandler(enabled = app.canGoBack) { app.back() }
                 val route = app.route
                 when {
-                    connections.isEmpty() && route !is Route.Connect -> ConnectScreen(Route.Connect("manual"))
+                    connections.isEmpty() -> ConnectScreen(route as? Route.Connect ?: Route.Connect("password"))
                     route.focused -> key(route.screen) { Screens(route) }
                     else -> Shell { key(route.screen) { Screens(route) } }
                 }

@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 /** ExoPlayer (Media3) in a PlayerView without its controls: the screen draws its own. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean) {
     val context = LocalContext.current
     val player = remember { ExoPlayer.Builder(context).build() }
 

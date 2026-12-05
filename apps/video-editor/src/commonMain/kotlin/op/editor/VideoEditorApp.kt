@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import op.Toasts
 import op.media.PlayerController
 import openpost.contract.OpApps
 import openpost.contract.OpConfigs
@@ -56,11 +57,13 @@ internal class VideoEditorInstance(val runtime: InstanceRuntime, val config: Vid
     override val chrome: StateFlow<AppChrome> = MutableStateFlow(AppChrome(fullscreen = true))
 
     val client: OpClient = runtime.service(OpClient.Key) ?: error("the video editor needs the OpClient service of its shell")
+    val toasts = Toasts(runtime.scope)
     val player = PlayerController().also { p -> config.t?.let { p.seekTo(it * 1000L) } }
+    val state = EditorState(client, runtime.scope, config, player, toasts)
 
     /**
-     * «Готово» and «×»: back to whoever opened the editor, as it was. Opened by a link nobody did, so it
-     * opens OpenPost on the publication.
+     * «×»: back to whoever opened the editor, as it was. Opened by a link nobody did, so it opens OpenPost on
+     * the publication.
      */
     fun done(conn: String) {
         runtime.scope.launch {
@@ -69,10 +72,17 @@ internal class VideoEditorInstance(val runtime: InstanceRuntime, val config: Vid
         }
     }
 
-    override fun saveState(): JsonObject = buildJsonObject { put("at", JsonPrimitive(player.positionMs.value)) }
+    override fun saveState(): JsonObject = buildJsonObject {
+        put("at", JsonPrimitive(player.positionMs.value))
+        state.selected?.let { put("note", JsonPrimitive(it)) }
+        state.view?.let { put("view", JsonPrimitive(it)) }
+    }
 
-    override fun restore(state: JsonObject) {
-        state["at"]?.jsonPrimitive?.longOrNull?.let { player.seekTo(it) }
+    override fun restore(saved: JsonObject) {
+        saved["at"]?.jsonPrimitive?.longOrNull?.let { player.seekTo(it) }
+        saved["note"]?.jsonPrimitive?.content?.let { state.selected = it }
+        // A half-written edit is not kept, so its sheet does not come back either.
+        saved["view"]?.jsonPrimitive?.content?.takeIf { it != "new" && it != "area" }?.let { state.view = it }
     }
 
     @Composable

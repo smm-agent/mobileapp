@@ -9,7 +9,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.composables.icons.lucide.Hammer
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.TriangleAlert
@@ -20,12 +19,8 @@ import cx.m42.superizer.kit.TextVariant
 import op.Loaded
 import op.Route
 import op.i18n.tr
-import op.ui.kit.EmptyState
 import op.ui.kit.Tone
 import op.ui.parts.Banner
-import op.ui.parts.Screen
-import op.ui.parts.Top
-import op.path
 
 /** The screen of a route. Every screen opens from a link: the route is the whole of what it needs. */
 @Composable
@@ -36,17 +31,20 @@ fun Screens(route: Route) {
         is Route.Home -> HomeScreen(route.conn, route.project)
         is Route.Review -> ReviewScreen(route)
         is Route.Pub -> PubScreen(route)
+        is Route.Tasks -> TasksScreen(route)
+        is Route.Task -> TaskScreen(route)
+        is Route.TaskNew -> TaskNewScreen(route)
+        is Route.Content -> ContentScreen(route)
+        is Route.Plans -> PlansScreen(route)
+        is Route.Media -> MediaScreen(route)
         is Route.Connect -> ConnectScreen(route)
-        else -> SoonScreen(route)
-    }
-}
-
-/** A route whose screen is not on real data yet. */
-@Composable
-fun SoonScreen(route: Route) {
-    Screen {
-        Top(tr("Скоро"), route.path())
-        EmptyState(Lucide.Hammer, tr("Этот экран ещё переносится"), tr("Адрес экрана уже работает: {0}", route.path()))
+        is Route.More -> MoreScreen(route)
+        is Route.Section -> SectionScreen(route)
+        is Route.Notifications -> NotificationsScreen(route)
+        Route.NotifySettings -> NotifySettingsScreen()
+        is Route.Connections -> ConnectionsScreen(route)
+        // The editors are other apps: AppState.go opens them, a route of theirs is never drawn here.
+        is Route.Edits, is Route.Marks -> Unit
     }
 }
 

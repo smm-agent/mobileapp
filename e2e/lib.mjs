@@ -108,6 +108,6 @@ export async function signIn(page, email = "anna@example.com", password = "anna-
   await type(page, "op:connect:email", email);
   await type(page, "op:connect:password", password);
   await click(page, "op:connect:login", { settle: 1500 });
-  await waitTag(page, "op:tab:Review", 30000);
+  await waitTag(page, /^op:(tab|rail):Review$/, 30000);
   await page.waitForTimeout(1000);
 }
