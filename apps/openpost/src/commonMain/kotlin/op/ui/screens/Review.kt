@@ -1,0 +1,277 @@
+package op.ui.screens
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.CalendarDays
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Clock
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.X
+import cx.m42.superizer.kit.Button
+import cx.m42.superizer.kit.ButtonSize
+import cx.m42.superizer.kit.ButtonVariant
+import cx.m42.superizer.kit.Icon
+import cx.m42.superizer.kit.Input
+import cx.m42.superizer.kit.Kit
+import cx.m42.superizer.kit.Text
+import kotlinx.coroutines.launch
+import op.LocalApp
+import op.Route
+import op.i18n.plural
+import op.i18n.tr
+import op.mark
+import op.theme.Op
+import op.theme.Type
+import op.ui.kit.Chip
+import op.ui.kit.Dialog
+import op.ui.kit.DialogActions
+import op.ui.kit.EmptyState
+import op.ui.kit.Grid
+import op.ui.kit.PanelShape
+import op.ui.kit.Tone
+import op.ui.kit.color
+import op.ui.kit.compact
+import op.ui.kit.tap
+import op.ui.parts.ChipRow
+import op.ui.parts.NetBadge
+import op.ui.parts.Screen
+import op.ui.parts.Thumb
+import op.ui.parts.Top
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import op.AppState
+import op.LocalStore
+import op.OpStore
+import op.rememberLoad
+import op.ui.kit.Nets
+import op.ui.kit.formatLabel
+import op.ui.kit.ago
+import op.ui.kit.whenText
+import openpost.data.Publication
+import openpost.data.Variant
+import openpost.data.approve
+import openpost.data.reject
+import openpost.data.requestChanges
+import openpost.data.revokeApproval
+import openpost.data.reviewQueue
+
+/** «Утвердить» the revision on screen; the toast offers to take it back (the server's «revokeApproval»). */
+fun approve(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, then: () -> Unit = {}) {
+    val rev = v.currentRevisionId ?: return app.toast(tr("Нет версии для утверждения"), tone = "danger")
+    store.scope.launch {
+        store.client.approve(conn, v.id, rev).onSuccess {
+            store.changed()
+            then()
+            app.toast(tr("Утверждено"), "${Nets.of(v.network).title} · ${p.name}", action = tr("Отменить")) {
+                store.scope.launch { store.client.revokeApproval(conn, v.id, tr("Отменено сразу после утверждения")).onSuccess { store.changed() }.onFailure { app.toasts.error(it) } }
+            }
+        }.onFailure { e ->
+            // CONFLICT: the agent sent a newer version while the person was reading this one.
+            if ((e as? openpost.data.OpError)?.code == "CONFLICT") { app.toast(tr("Пришла новая версия"), tr("Посмотрите её перед утверждением"), "danger"); store.changed() }
+            else app.toasts.error(e)
+        }
+    }
+}
+
+fun decline(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, comment: String?) {
+    store.scope.launch {
+        store.client.reject(conn, v.id, comment).onSuccess {
+            store.changed()
+            app.toast(tr("Отклонено"), "${Nets.of(v.network).title} · ${p.name}")
+        }.onFailure { app.toasts.error(it) }
+    }
+}
+
+private fun isVideo(v: Variant) = v.video != null || v.format == "short" || v.format == "video" || v.format == "video_note"
+
+private fun matches(v: Variant, f: String?): Boolean = when (f) {
+    "post" -> v.format == "post"
+    "video" -> isVideo(v)
+    "story" -> v.format == "story"
+    else -> true
+}
+
+/**
+ * «На доработку»: the person says what to change — a ready phrase or their own words. The variant goes to the
+ * agent with that text and comes back as a new version.
+ */
+@Composable
+fun ReviseDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Dialog(
+        onDismiss, tr("Что доработать?"), "${Nets.of(v.network).title} · ${p.name}", icon = Lucide.RotateCcw, tone = Tone.Warn,
+        footer = {
+            DialogActions(tr("Отправить на доработку"), enabled = text.isNotBlank() && !busy, onCancel = onDismiss, onConfirm = {
+                busy = true
+                store.scope.launch {
+                    store.client.requestChanges(conn, v.id, text.trim()).onSuccess {
+                        store.changed()
+                        onDismiss()
+                        app.toast(tr("Отправлено на доработку"), tr("Агент ответит новой версией"))
+                    }.onFailure { app.toasts.error(it); busy = false }
+                }
+            })
+        },
+    ) {
+        ChipRow {
+            listOf(tr("Короче"), tr("Другой заголовок"), tr("Меньше рекламы"), tr("Добавить цифры"), tr("Заменить картинку")).forEach { ph ->
+                Chip(ph, false, { text = if (text.isBlank()) ph else text.trimEnd('.', ' ') + ". " + ph })
+            }
+        }
+        Input(text, { text = it }, Modifier.fillMaxWidth().mark("revise-text"), placeholder = tr("Напишите, что изменить"), singleLine = false, minLines = 3)
+        if (v.media.isNotEmpty()) Text(
+            if (isVideo(v)) tr("Правки к моментам видео точнее ставить в редакторе правок.") else tr("Замечания к местам на картинке точнее ставить метками."),
+            style = Type.caption, color = Kit.colors.mutedForeground,
+        )
+    }
+}
+
+/** «Отклонить»: the variant will not go out. A reason helps the agent, but is not required. */
+@Composable
+fun DeclineDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var text by remember { mutableStateOf("") }
+    Dialog(onDismiss, tr("Отклонить вариант?"), "${Nets.of(v.network).title} · ${p.name}", icon = Lucide.X, tone = Tone.Danger, footer = {
+        DialogActions(tr("Отклонить"), destructive = true, onCancel = onDismiss, onConfirm = {
+            decline(app, store, conn, p, v, text.trim().ifEmpty { null })
+            onDismiss()
+        })
+    }) {
+        Text(tr("Вариант не выйдет. Это нельзя отменить — агенту можно будет поручить новый."), style = Type.caption, color = Kit.colors.mutedForeground)
+        Input(text, { text = it }, Modifier.fillMaxWidth().mark("decline-text"), placeholder = tr("Причина (необязательно)"), singleLine = false, minLines = 2)
+    }
+}
+
+/**
+ * 06 — the queue of review: every variant that waits for the person. On a phone a card is swiped — right to
+ * approve, left to send back; the buttons on the card do the same for those who do not swipe.
+ */
+@Composable
+fun ReviewScreen(r: Route.Review) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var revise by remember { mutableStateOf<Pair<Publication, Variant>?>(null) }
+    val q = rememberLoad(r.conn, r.project) { store.client.reviewQueue(r.conn, r.project) }
+    val all = q.value?.groups.orEmpty().flatMap { g -> g.variants.filter { it.status == "pending_review" }.map { g.publication to it } }
+    val list = all.filter { matches(it.second, r.f) }
+    val now = remember(q.value) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
+    Screen {
+        Top(tr("Согласование"), if (all.isEmpty()) null else plural(all.size, "вариант ждёт решения", "варианта ждут решения", "вариантов ждут решения", "variant awaits your decision", "variants await your decision"))
+        Loads(q) {
+            if (all.isNotEmpty()) ChipRow {
+                listOf(null to tr("Все"), "post" to tr("Посты"), "video" to tr("Видео"), "story" to tr("Сторис")).forEach { (key, label) ->
+                    Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it.second, key) })
+                }
+            }
+            if (compact && list.isNotEmpty()) Text(tr("Смахните вправо — утвердить, влево — на доработку"), style = Type.caption, color = Kit.colors.mutedForeground)
+            if (list.isEmpty()) EmptyState(
+                Lucide.CircleCheck,
+                if (all.isEmpty()) tr("Всё согласовано") else tr("Здесь пусто"),
+                if (all.isEmpty()) tr("Новые варианты появятся здесь, когда агенты их подготовят.") else tr("В этом виде ничего не ждёт."),
+            ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Content(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
+            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v) }, { revise = p to v }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
+            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v) }, { revise = p to v }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
+        }
+    }
+    revise?.let { (p, v) -> ReviseDialog(r.conn, p, v) { revise = null } }
+}
+
+@Composable
+private fun SwipeCard(conn: String, p: Publication, v: Variant, now: Long, onApprove: () -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val x = remember { Animatable(0f) }
+    val limit = with(LocalDensity.current) { 96.dp.toPx() }
+    val right = x.value > 0
+    val armed = abs(x.value) >= limit
+    Box(Modifier.fillMaxWidth().clip(PanelShape).background(if (x.value == 0f) Color.Transparent else if (right) Tone.Success.color() else Op.colors.revise)) {
+        if (x.value != 0f) Row(
+            Modifier.matchParentSize().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (right) Arrangement.Start else Arrangement.End,
+        ) {
+            Icon(if (right) Lucide.Check else Lucide.RotateCcw, null, size = 20.dp, tint = Color.White.copy(alpha = if (armed) 1f else 0.6f))
+            Text(" " + if (right) tr("Утвердить") else tr("На доработку"), style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White.copy(alpha = if (armed) 1f else 0.6f))
+        }
+        QueueCard(
+            conn, p, v, now,
+            Modifier.offset { IntOffset(x.value.roundToInt(), 0) }.draggable(
+                rememberDraggableState { d -> scope.launch { x.snapTo(x.value + d) } },
+                Orientation.Horizontal,
+                onDragStopped = {
+                    val go = x.value
+                    scope.launch {
+                        x.animateTo(0f)
+                        if (go >= limit) onApprove() else if (go <= -limit) onRevise()
+                    }
+                },
+            ),
+            onApprove, onRevise, onOpen,
+        )
+    }
+}
+
+@Composable
+private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modifier: Modifier, onApprove: () -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
+    val net = Nets.of(v.network)
+    val tall = isVideo(v) || v.format == "story"
+    Column(
+        modifier.fillMaxWidth().mark("queue:${v.id}").clip(PanelShape).background(Kit.colors.card).tap(hover = false, onClick = onOpen).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NetBadge(net, 30.dp)
+            Column(Modifier.weight(1f)) {
+                Text("${net.title} · ${formatLabel(v.format)}", style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.name, style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (v.waitingSince != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Lucide.Clock, null, size = 13.dp, tint = Tone.Warn.color())
+                Text(tr("ждёт {0}", ago(v.waitingSince, now)), style = Type.caption, color = Kit.colors.mutedForeground)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(v.content, Modifier.weight(1f), style = Type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Thumb(conn, v, Modifier.size(if (tall) 60.dp else 84.dp, if (tall) 84.dp else 64.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Lucide.CalendarDays, null, size = 14.dp, tint = Kit.colors.mutedForeground)
+            Text(whenText(v.effectiveScheduledAt ?: p.scheduledAt), Modifier.weight(1f), style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1)
+            Button(tr("На доработку"), onClick = onRevise, variant = ButtonVariant.Outline, size = ButtonSize.Sm, modifier = Modifier.mark("revise:${v.id}"))
+            Button(tr("Утвердить"), onClick = onApprove, size = ButtonSize.Sm, modifier = Modifier.mark("approve:${v.id}"))
+        }
+    }
+}

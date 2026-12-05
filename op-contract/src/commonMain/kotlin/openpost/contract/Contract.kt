@@ -1,0 +1,124 @@
+package openpost.contract
+
+import cx.m42.superizer.app.AppConfig
+import cx.m42.superizer.app.AppConfigSpec
+import cx.m42.superizer.app.AppId
+import kotlinx.serialization.Serializable
+
+/** The ids the apps of OpenPost are registered under. */
+public object OpApps {
+    public val OpenPost: AppId = AppId("openpost")
+    public val VideoEditor: AppId = AppId("video-editor")
+    public val PhotoEditor: AppId = AppId("photo-editor")
+}
+
+/** `openpost://app/<id>/<path>?…` — the scheme the shell answers to. */
+public const val OP_SCHEME: String = "openpost"
+
+/**
+ * What OpenPost opens on: [at] is a screen's path — `c/<conn>/p/<project>/pub/<pub>/<net>?view=…`,
+ * the same paths the prototype's links used. Null: wherever the person was last.
+ * Link: `openpost://app/openpost/open?at=<path, percent-encoded>`.
+ */
+@Serializable
+public data class OpenPostConfig(val at: String? = null)
+
+/**
+ * The edits of one platform's video in one publication. `conn → project → pub → net (variant) → v (revision)`;
+ * the moment, the chosen edit and the open panel ride along, so a forwarded link opens the same view.
+ */
+@Serializable
+public data class VideoEditorConfig(
+    val conn: String = "",
+    val project: String = "",
+    val pub: String = "",
+    /** The variant (publication × platform) id. */
+    val net: String = "",
+    /** The revision number; null — the latest. */
+    val v: Int? = null,
+    /** The moment, in seconds. */
+    val t: Int? = null,
+    /** The chosen edit (video note id). */
+    val note: String? = null,
+    /** The open panel: new | list | thread | send | versions | area | range | move | full. */
+    val view: String? = null,
+    /** Opened by a link, so nothing in the app opened it: «Готово» leads to its publication. */
+    val linked: Boolean = false,
+)
+
+/** Marks on a picture of a variant: the same chain, the picture's media id, the chosen mark, the open panel. */
+@Serializable
+public data class PhotoEditorConfig(
+    val conn: String = "",
+    val project: String = "",
+    val pub: String = "",
+    val net: String = "",
+    val v: Int? = null,
+    val media: String? = null,
+    val mark: String? = null,
+    val view: String? = null,
+    val linked: Boolean = false,
+)
+
+public object OpConfigs {
+    public val openPost: AppConfigSpec<OpenPostConfig> = AppConfigSpec(OpenPostConfig.serializer(), OpenPostConfig())
+    public val videoEditor: AppConfigSpec<VideoEditorConfig> = AppConfigSpec(VideoEditorConfig.serializer(), VideoEditorConfig())
+    public val photoEditor: AppConfigSpec<PhotoEditorConfig> = AppConfigSpec(PhotoEditorConfig.serializer(), PhotoEditorConfig())
+
+    public fun openPost(value: OpenPostConfig): AppConfig = openPost.encode(value)
+    public fun videoEditor(value: VideoEditorConfig): AppConfig = videoEditor.encode(value)
+    public fun photoEditor(value: PhotoEditorConfig): AppConfig = photoEditor.encode(value)
+}
+
+/**
+ * The deep links. Superizer matches a link's path exactly, so the ids travel in the query:
+ * `openpost://app/openpost/open?at=…`, `openpost://app/video-editor/edits?conn=…&project=…&pub=…&net=…&v=…&t=…&note=…&view=…`,
+ * `openpost://app/photo-editor/marks?conn=…&project=…&pub=…&net=…&v=…&media=…&mark=…&view=…`.
+ */
+public object OpLinks {
+    /** The screen of a publication's variant, as OpenPost's own routes spell it (`OpenPostConfig.at`). */
+    public fun pubPath(conn: String, project: String, pub: String, net: String): String =
+        "c/$conn/p/$project/pub/$pub" + if (net.isEmpty()) "" else "/$net"
+
+    public const val OPEN: String = "open"
+    public const val EDITS: String = "edits"
+    public const val MARKS: String = "marks"
+
+    public fun openPostConfig(q: Map<String, String>): OpenPostConfig = OpenPostConfig(at = q["at"]?.takeIf { it.isNotBlank() })
+
+    public fun videoEditorConfig(q: Map<String, String>): VideoEditorConfig = VideoEditorConfig(
+        conn = q["conn"].orEmpty(), project = q["project"].orEmpty(), pub = q["pub"].orEmpty(), net = q["net"].orEmpty(),
+        v = q["v"]?.toIntOrNull(), t = q["t"]?.toIntOrNull(), note = q["note"], view = q["view"], linked = true,
+    )
+
+    public fun photoEditorConfig(q: Map<String, String>): PhotoEditorConfig = PhotoEditorConfig(
+        conn = q["conn"].orEmpty(), project = q["project"].orEmpty(), pub = q["pub"].orEmpty(), net = q["net"].orEmpty(),
+        v = q["v"]?.toIntOrNull(), media = q["media"], mark = q["mark"], view = q["view"], linked = true,
+    )
+
+    public fun open(at: String): String = "$OP_SCHEME://app/${OpApps.OpenPost}/$OPEN" + query("at" to at)
+
+    public fun edits(c: VideoEditorConfig): String = "$OP_SCHEME://app/${OpApps.VideoEditor}/$EDITS" + query(
+        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net, "v" to c.v, "t" to c.t, "note" to c.note, "view" to c.view,
+    )
+
+    public fun marks(c: PhotoEditorConfig): String = "$OP_SCHEME://app/${OpApps.PhotoEditor}/$MARKS" + query(
+        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net, "v" to c.v, "media" to c.media, "mark" to c.mark, "view" to c.view,
+    )
+
+    public fun query(vararg kv: Pair<String, Any?>): String =
+        kv.filter { it.second != null && it.second != "" }
+            .joinToString("&") { "${it.first}=${encode(it.second.toString())}" }
+            .let { if (it.isEmpty()) "" else "?$it" }
+
+    /** Percent-encodes everything but the unreserved characters and `/`. */
+    public fun encode(value: String): String = buildString {
+        value.encodeToByteArray().forEach { b ->
+            val c = b.toInt() and 0xff
+            val ch = c.toChar()
+            if (ch.isLetterOrDigit() && c < 128 || ch in "-._~/") append(ch) else append('%').append(HEX[c shr 4]).append(HEX[c and 15])
+        }
+    }
+
+    private const val HEX = "0123456789ABCDEF"
+}

@@ -1,0 +1,12 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+.idea/
+.DS_Store
+.playwright-mcp
+kotlin-js-store/
+*.jks
+*.keystore
+# The Superizer checkout linked in for the composite build (settings.gradle.kts)
+/superizer

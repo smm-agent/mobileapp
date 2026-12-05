@@ -1,0 +1,56 @@
+package op.media
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * What a screen holds to drive a video: play, pause, seek, and what the player says back — the position, the
+ * length, whether it plays, whether it is ready, an error. The surface it drives is [VideoSurface].
+ */
+@Stable
+class PlayerController {
+    internal val _position = MutableStateFlow(0L)
+    internal val _duration = MutableStateFlow(0L)
+    internal val _playing = MutableStateFlow(false)
+    internal val _ready = MutableStateFlow(false)
+    internal val _error = MutableStateFlow<String?>(null)
+
+    val positionMs: StateFlow<Long> = _position.asStateFlow()
+    val durationMs: StateFlow<Long> = _duration.asStateFlow()
+    val playing: StateFlow<Boolean> = _playing.asStateFlow()
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+    val error: StateFlow<String?> = _error.asStateFlow()
+
+    internal var engine: PlayerEngine? = null
+        set(value) {
+            field = value
+            pendingSeek?.let { value?.seekTo(it) }
+            if (value != null) pendingSeek = null
+        }
+    private var pendingSeek: Long? = null
+
+    fun play() = engine?.play() ?: Unit
+    fun pause() = engine?.pause() ?: Unit
+    fun toggle() = if (_playing.value) pause() else play()
+
+    /** Seeks now, or as soon as the surface is there: a link's `t=` is asked for before the video has loaded. */
+    fun seekTo(ms: Long) {
+        val to = ms.coerceAtLeast(0)
+        _position.value = to
+        engine?.seekTo(to) ?: run { pendingSeek = to }
+    }
+}
+
+internal interface PlayerEngine {
+    fun play()
+    fun pause()
+    fun seekTo(ms: Long)
+}
+
+/** The picture of a video at [url], drawn to fit, black around it; no controls of its own. */
+@Composable
+expect fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier = Modifier)

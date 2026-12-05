@@ -1,0 +1,88 @@
+package openpost.data
+
+/** The GraphQL of review: the queue, a publication with its variants and revisions. */
+public object Gq {
+    public const val MEDIA: String = "id projectId variantId name kind source mimeType size status url previewUrl createdAt av { durationSec width height }"
+    public const val ACCOUNT: String = "id name socialNetwork category url publishMode formats language"
+    public const val REVISION: String = "id variantId number content title mediaIds authorType note createdAt media { $MEDIA }"
+    public const val VARIANT: String =
+        "id publicationId publication { id name projectId } accountId account { $ACCOUNT } status content mediaIds media { $MEDIA } " +
+            "scheduledAt effectiveScheduledAt currentRevisionId currentRevisionNumber approvedRevisionId approvedAt externalUrl screenshotUrl " +
+            "publishedAt platformScheduledAt publishMode format errorReason needsHuman openTaskId waitingSince"
+    public const val EVENT: String = "id variantId revisionId action fromStatus toStatus comment actorType userId workerId taskId createdAt"
+    public const val PUBLICATION: String = "id projectId name topicId topic { id name color } scheduledAt rollup"
+}
+
+public suspend fun OpClient.reviewQueue(conn: String, project: String): Result<ReviewQueue> = query(
+    conn,
+    "query(\$p: ID!) { reviewQueue(projectId: \$p) { total groups { publication { ${Gq.PUBLICATION} } variants { ${Gq.VARIANT} } } } }",
+    "reviewQueue", ReviewQueue.serializer(), vars("p" to project),
+)
+
+public suspend fun OpClient.publication(conn: String, id: String): Result<Publication> = query(
+    conn,
+    "query(\$id: ID!) { publication(id: \$id) { ${Gq.PUBLICATION} variants { ${Gq.VARIANT} revisions { ${Gq.REVISION} } events { ${Gq.EVENT} } } } }",
+    "publication", Publication.serializer(), vars("id" to id),
+)
+
+public suspend fun OpClient.variant(conn: String, id: String): Result<Variant> = query(
+    conn,
+    "query(\$id: ID!) { variant(id: \$id) { ${Gq.VARIANT} revisions { ${Gq.REVISION} } } }",
+    "variant", Variant.serializer(), vars("id" to id),
+)
+
+
+/** «Утвердить»: only the revision the person saw — a newer one makes the server refuse (CONFLICT). */
+public suspend fun OpClient.approve(conn: String, variantId: String, expectedRevisionId: String, comment: String? = null): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$r: ID!, \$c: String) { approveVariant(variantId: \$v, expectedRevisionId: \$r, comment: \$c) { ${Gq.VARIANT} } }",
+    "approveVariant", Variant.serializer(), vars("v" to variantId, "r" to expectedRevisionId, "c" to comment),
+)
+
+public suspend fun OpClient.requestChanges(conn: String, variantId: String, comment: String): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$c: String) { requestChanges(variantId: \$v, comment: \$c) { ${Gq.VARIANT} } }",
+    "requestChanges", Variant.serializer(), vars("v" to variantId, "c" to comment),
+)
+
+public suspend fun OpClient.reject(conn: String, variantId: String, comment: String? = null, redo: Boolean = false): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$c: String, \$r: Boolean) { rejectVariant(variantId: \$v, comment: \$c, redo: \$r) { ${Gq.VARIANT} } }",
+    "rejectVariant", Variant.serializer(), vars("v" to variantId, "c" to comment, "r" to redo),
+)
+
+public suspend fun OpClient.revokeApproval(conn: String, variantId: String, comment: String? = null): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$c: String) { revokeApproval(variantId: \$v, comment: \$c) { ${Gq.VARIANT} } }",
+    "revokeApproval", Variant.serializer(), vars("v" to variantId, "c" to comment),
+)
+
+public suspend fun OpClient.submit(conn: String, variantId: String): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!) { submitVariant(variantId: \$v) { ${Gq.VARIANT} } }",
+    "submitVariant", Variant.serializer(), vars("v" to variantId),
+)
+
+public suspend fun OpClient.saveRevision(conn: String, variantId: String, content: String, note: String? = null): Result<SaveRevisionResult> = query(
+    conn,
+    "mutation(\$v: ID!, \$t: String!, \$n: String) { saveVariantRevision(variantId: \$v, content: \$t, note: \$n) { revision { ${Gq.REVISION} } variant { ${Gq.VARIANT} } } }",
+    "saveVariantRevision", SaveRevisionResult.serializer(), vars("v" to variantId, "t" to content, "n" to note),
+)
+
+public suspend fun OpClient.comment(conn: String, variantId: String, text: String): Result<ReviewEvent> = query(
+    conn,
+    "mutation(\$v: ID!, \$c: String!) { addVariantComment(variantId: \$v, comment: \$c) { ${Gq.EVENT} } }",
+    "addVariantComment", ReviewEvent.serializer(), vars("v" to variantId, "c" to text),
+)
+
+public suspend fun OpClient.setSchedule(conn: String, variantId: String, at: String?): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$a: String) { setVariantSchedule(variantId: \$v, scheduledAt: \$a) { ${Gq.VARIANT} } }",
+    "setVariantSchedule", Variant.serializer(), vars("v" to variantId, "a" to at),
+)
+
+public suspend fun OpClient.retryPublish(conn: String, variantId: String): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!) { retryPublish(variantId: \$v) { ${Gq.VARIANT} } }",
+    "retryPublish", Variant.serializer(), vars("v" to variantId),
+)

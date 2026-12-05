@@ -1,0 +1,192 @@
+package op
+
+/**
+ * The only place an address is written. The path is the URL hash and, later, the app's deep link: every screen
+ * opens from a forwarded link. A project's screens name the connection and the project in the path
+ * (`c/main/p/restoapp/home`) — one app holds several servers and accounts, and a link must not depend on which
+ * one happens to be chosen. What a person chose on a screen (a filter, a tab, an open record) sits in the query.
+ */
+sealed interface Route {
+    // ── across every connection ──
+    /** The projects of every connected account, grouped by connection; [f] — one connection only. */
+    data class Projects(val f: String? = null) : Route
+    /** The combined summary when «Все аккаунты» is chosen. */
+    data object Summary : Route
+    /** The one feed of notifications of every server and account; [f] — a connection, [kind] — a kind of event. */
+    data class Notifications(val f: String? = null, val kind: String? = null) : Route
+    data object NotifySettings : Route
+    /** The phone's lock screen with OpenPost's pushes: a picture for the presentation, each push opens its screen. */
+    data object Lock : Route
+    data class Connections(val item: String? = null) : Route
+    /** Adding a connection. [step]: scan | manual | confirm. */
+    data class Connect(val step: String = "scan") : Route
+    /** The web version's profile with the QR the app scans — a desktop page, shown for the story's first step. */
+    data object WebProfile : Route
+
+    // ── one project of one connection ──
+    sealed interface InProject : Route {
+        val conn: String
+        val project: String
+    }
+
+    data class Home(override val conn: String, override val project: String) : InProject
+    /** The queue. [f]: null | post | video | story. */
+    data class Review(override val conn: String, override val project: String, val f: String? = null) : InProject
+    /** A publication on one platform. [view]: null | preview | history | time | revise | edit. */
+    data class Pub(override val conn: String, override val project: String, val pub: String, val net: String? = null, val view: String? = null, val v: Int? = null) : InProject
+    /** Marks on a variant's picture. */
+    data class Marks(override val conn: String, override val project: String, val pub: String, val net: String, val mark: String? = null, val view: String? = null) : InProject
+    /** [view]: week (default) | day | month | board | published; [day] — the day's offset from today; [f] — a status or a platform. */
+    data class Content(override val conn: String, override val project: String, val view: String? = null, val day: Int? = null, val f: String? = null, val item: String? = null) : InProject
+    data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null) : InProject
+    data class Plans(override val conn: String, override val project: String, val plan: String? = null) : InProject
+    /** [f]: null | running | queued | failed; [view]: null | board. */
+    data class Tasks(override val conn: String, override val project: String, val f: String? = null, val view: String? = null) : InProject
+    data class Task(override val conn: String, override val project: String, val task: String) : InProject
+    data class TaskNew(override val conn: String, override val project: String) : InProject
+    data class More(override val conn: String, override val project: String) : InProject
+    /** A directory or the settings: platforms | audiences | post-types | themes | chunks | agents | settings | profile. */
+    data class Section(override val conn: String, override val project: String, val name: String, val item: String? = null) : InProject
+
+    /**
+     * The editor of edits on a variant's video: the publication, the platform and the version are in the path,
+     * the moment, the chosen edit and the open panel in the query — a forwarded link opens the same view.
+     * [view]: null | new | list | thread | send | versions | area | range | move | full.
+     */
+    data class Edits(
+        override val conn: String,
+        override val project: String,
+        val pub: String,
+        val net: String,
+        val version: Int? = null,
+        val t: Int? = null,
+        val note: String? = null,
+        val view: String? = null,
+    ) : InProject
+}
+
+private fun query(vararg kv: Pair<String, Any?>): String =
+    kv.filter { it.second != null }.joinToString("&") { "${it.first}=${it.second}" }.let { if (it.isEmpty()) "" else "?$it" }
+
+fun Route.path(): String = when (this) {
+    is Route.Projects -> "projects" + query("f" to f)
+    Route.Summary -> "summary"
+    is Route.Notifications -> "notifications" + query("f" to f, "kind" to kind)
+    Route.NotifySettings -> "notifications/settings"
+    Route.Lock -> "lock"
+    is Route.Connections -> "connections" + query("item" to item)
+    is Route.Connect -> "connect/$step"
+    Route.WebProfile -> "web/profile"
+    is Route.InProject -> "c/$conn/p/$project/" + when (this) {
+        is Route.Home -> "home"
+        is Route.Review -> "review" + query("f" to f)
+        is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v)
+        is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view)
+        is Route.Content -> "content" + (view?.let { "/$it" } ?: "") + query("day" to day, "f" to f, "item" to item)
+        is Route.Media -> "media" + query("f" to f, "item" to item)
+        is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "")
+        is Route.Tasks -> "tasks" + query("f" to f, "view" to view)
+        is Route.Task -> "tasks/$task"
+        is Route.TaskNew -> "tasks/new"
+        is Route.More -> "more"
+        is Route.Section -> "s/$name" + (item?.let { "/$it" } ?: "")
+        is Route.Edits -> "pub/$pub/$net/" + (version?.let { "v$it/" } ?: "") + "edits" + query("t" to t, "note" to note, "view" to view)
+    }
+}
+
+/** An unknown path opens the first project's home, never a blank screen. */
+fun parseRoute(path: String, fallback: Route): Route {
+    val p = path.substringBefore('?').trim('/').split('/').filter { it.isNotEmpty() }
+    val q = path.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    if (p.getOrNull(0) == "c" && p.getOrNull(2) == "p" && p.size >= 4) {
+        val c = p[1]
+        val pr = p[3]
+        val a = p.getOrNull(5)
+        return when (p.getOrNull(4)) {
+            "review" -> Route.Review(c, pr, q["f"])
+            "pub" -> when {
+                a == null -> Route.Review(c, pr)
+                p.lastOrNull() == "edits" && p.size >= 8 -> Route.Edits(c, pr, a, p[6], p.getOrNull(7)?.removePrefix("v")?.toIntOrNull(), q["t"]?.toIntOrNull(), q["note"], q["view"])
+                p.lastOrNull() == "marks" && p.size >= 8 -> Route.Marks(c, pr, a, p[6], q["mark"], q["view"])
+                else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull())
+            }
+            "content" -> Route.Content(c, pr, a, q["day"]?.toIntOrNull(), q["f"], q["item"])
+            "media" -> Route.Media(c, pr, q["f"], q["item"])
+            "plans" -> Route.Plans(c, pr, a)
+            "tasks" -> when (a) {
+                null -> Route.Tasks(c, pr, q["f"], q["view"])
+                "new" -> Route.TaskNew(c, pr)
+                else -> Route.Task(c, pr, a)
+            }
+            "more" -> Route.More(c, pr)
+            "s" -> if (a != null) Route.Section(c, pr, a, p.getOrNull(6)) else Route.More(c, pr)
+            else -> Route.Home(c, pr)
+        }
+    }
+    return when (p.getOrNull(0)) {
+        "projects" -> Route.Projects(q["f"])
+        "summary" -> Route.Summary
+        "notifications" -> if (p.getOrNull(1) == "settings") Route.NotifySettings else Route.Notifications(q["f"], q["kind"])
+        "lock" -> Route.Lock
+        "connections" -> Route.Connections(q["item"])
+        "connect" -> Route.Connect(p.getOrNull(1) ?: "scan")
+        "web" -> Route.WebProfile
+        else -> fallback
+    }
+}
+
+/** The five destinations of a project: the phone's bottom bar, the tablet's rail. */
+enum class Tab { Home, Review, Content, Tasks, More }
+
+val Route.tab: Tab?
+    get() = when (this) {
+        is Route.Home -> Tab.Home
+        is Route.Review, is Route.Pub, is Route.Marks, is Route.Edits -> Tab.Review
+        is Route.Content -> Tab.Content
+        is Route.Tasks, is Route.Task, is Route.TaskNew -> Tab.Tasks
+        is Route.More, is Route.Section, is Route.Media, is Route.Plans -> Tab.More
+        else -> null
+    }
+
+fun Tab.route(conn: String, project: String): Route = when (this) {
+    Tab.Home -> Route.Home(conn, project)
+    Tab.Review -> Route.Review(conn, project)
+    Tab.Content -> Route.Content(conn, project)
+    Tab.Tasks -> Route.Tasks(conn, project)
+    Tab.More -> Route.More(conn, project)
+}
+
+/** Screens that take the whole window and draw no navigation of the app around themselves. */
+val Route.focused: Boolean get() = this is Route.Edits || this is Route.Lock || this is Route.WebProfile || (this is Route.Connect && step == "scan")
+
+/**
+ * A record opened from a list. On a phone it replaces the tab bar with its own actions and gets a way back in
+ * its title; the tablet keeps the rail.
+ */
+val Route.detail: Boolean
+    get() = when (this) {
+        is Route.Pub, is Route.Marks, is Route.Task, is Route.TaskNew, is Route.Section, is Route.Media, is Route.Plans,
+        is Route.Notifications, Route.NotifySettings, is Route.Connections, is Route.Connect -> true
+        else -> false
+    }
+
+/** Where «back» leads when the screen was opened from a link and there is nothing to return to. */
+fun Route.parent(conn: String, project: String): Route = when (this) {
+    is Route.Pub -> Route.Review(this.conn, this.project)
+    is Route.Marks -> Route.Pub(this.conn, this.project, pub, net)
+    is Route.Edits -> Route.Pub(this.conn, this.project, pub, net)
+    is Route.Task, is Route.TaskNew -> Route.Tasks((this as Route.InProject).conn, this.project)
+    is Route.Section, is Route.Media, is Route.Plans -> Route.More((this as Route.InProject).conn, this.project)
+    Route.NotifySettings -> Route.Notifications()
+    is Route.Connect -> Route.Connections()
+    else -> Route.Home(conn, project)
+}
+
+/** The same screen whatever is chosen on it: the stack of «back» holds one entry per screen, not per filter. */
+val Route.screen: String
+    get() = when (this) {
+        is Route.Edits -> "edits/$pub/$net"
+        is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history") "/$view" else ""
+        is Route.Content -> "content"
+        else -> path().substringBefore('?')
+    }

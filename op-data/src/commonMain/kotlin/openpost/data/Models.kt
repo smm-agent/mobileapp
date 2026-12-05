@@ -1,0 +1,171 @@
+package openpost.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+
+/** The models as GraphQL v2 returns them (layers/app-openpost/graphql/v2/schema.ts). Only what the screens read. */
+
+@Serializable
+public data class ProjectCounters(
+    val tasksOpen: Int = 0,
+    val pendingReview: Int = 0,
+    val needsHelp: Int = 0,
+    val publishedLast7d: Int = 0,
+)
+
+@Serializable
+public data class Project(
+    val id: String,
+    val name: String = "",
+    val description: String? = null,
+    val agentPrompt: String? = null,
+    val timezone: String = "",
+    val counters: ProjectCounters = ProjectCounters(),
+    val networks: List<String> = emptyList(),
+    val nextPlanRunAt: String? = null,
+)
+
+@Serializable
+public data class AccountBrief(
+    val id: String,
+    val name: String = "",
+    val socialNetwork: String = "",
+    val category: String = "",
+    val url: String? = null,
+    val publishMode: String = "",
+    val formats: List<String> = emptyList(),
+    val language: String? = null,
+)
+
+@Serializable
+public data class MediaAv(
+    val durationSec: Double? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+)
+
+@Serializable
+public data class Media(
+    val id: String,
+    val projectId: String = "",
+    val variantId: String? = null,
+    val name: String = "",
+    /** image | video | audio | document */
+    val kind: String = "",
+    val source: String = "",
+    val mimeType: String = "",
+    val size: Long = 0,
+    val status: String = "",
+    val url: String = "",
+    val previewUrl: String? = null,
+    val av: MediaAv? = null,
+    val createdAt: String = "",
+) {
+    val isVideo: Boolean get() = kind == "video" || mimeType.startsWith("video/")
+    val isImage: Boolean get() = kind == "image" || mimeType.startsWith("image/")
+}
+
+@Serializable
+public data class Revision(
+    val id: String,
+    val variantId: String = "",
+    val number: Int = 0,
+    val content: String = "",
+    val title: String? = null,
+    val mediaIds: List<String> = emptyList(),
+    val media: List<Media> = emptyList(),
+    /** agent | human */
+    val authorType: String = "",
+    val note: String? = null,
+    val video: JsonElement? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+public data class PublicationInfo(
+    val id: String,
+    val name: String = "",
+    val projectId: String = "",
+)
+
+@Serializable
+public data class Variant(
+    val id: String,
+    val publicationId: String = "",
+    val publication: PublicationInfo? = null,
+    val accountId: String? = null,
+    val account: AccountBrief? = null,
+    /** draft | pending_review | changes_requested | approved | scheduled | published | failed | rejected … */
+    val status: String = "",
+    val content: String = "",
+    val mediaIds: List<String> = emptyList(),
+    val media: List<Media> = emptyList(),
+    val scheduledAt: String? = null,
+    val effectiveScheduledAt: String? = null,
+    val currentRevisionId: String? = null,
+    val currentRevisionNumber: Int? = null,
+    val currentRevision: Revision? = null,
+    val approvedRevisionId: String? = null,
+    val approvedAt: String? = null,
+    val externalUrl: String? = null,
+    val screenshotUrl: String? = null,
+    val publishedAt: String? = null,
+    val platformScheduledAt: String? = null,
+    val publishMode: String = "",
+    /** post | short | video | story | video_note */
+    val format: String = "",
+    val errorReason: String? = null,
+    val needsHuman: Boolean = false,
+    val openTaskId: String? = null,
+    val waitingSince: String? = null,
+    val revisions: List<Revision> = emptyList(),
+    val events: List<ReviewEvent> = emptyList(),
+) {
+    val network: String get() = account?.socialNetwork.orEmpty()
+    val video: Media? get() = media.firstOrNull { it.isVideo }
+}
+
+@Serializable
+public data class TopicBrief(val id: String, val name: String = "", val color: String? = null)
+
+@Serializable
+public data class Publication(
+    val id: String,
+    val projectId: String = "",
+    val name: String = "",
+    val topicId: String? = null,
+    val topic: TopicBrief? = null,
+    val scheduledAt: String? = null,
+    val rollup: String = "",
+    val variants: List<Variant> = emptyList(),
+)
+
+@Serializable
+public data class ReviewQueueGroup(val publication: Publication, val variants: List<Variant> = emptyList())
+
+@Serializable
+public data class ReviewQueue(val groups: List<ReviewQueueGroup> = emptyList(), val total: Int = 0)
+
+@Serializable
+public data class PublicationPage(val items: List<Publication> = emptyList(), val total: Int = 0)
+
+@Serializable
+public data class ReviewEvent(
+    val id: String,
+    val variantId: String = "",
+    val revisionId: String? = null,
+    /** created | revision_added | submitted | approved | changes_requested | rejected | commented | published | … */
+    val action: String = "",
+    val fromStatus: String? = null,
+    val toStatus: String? = null,
+    val comment: String? = null,
+    /** user | agent | system */
+    val actorType: String = "",
+    val userId: Int? = null,
+    val workerId: String? = null,
+    val taskId: String? = null,
+    val createdAt: String = "",
+)
+
+@Serializable
+public data class SaveRevisionResult(val revision: Revision, val variant: Variant)

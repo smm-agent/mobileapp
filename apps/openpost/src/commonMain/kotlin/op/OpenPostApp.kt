@@ -1,0 +1,133 @@
+package op
+
+import androidx.compose.runtime.Composable
+import cx.m42.superizer.app.AppChrome
+import cx.m42.superizer.app.AppConfigSpec
+import cx.m42.superizer.app.AppIcon
+import cx.m42.superizer.app.AppInstance
+import cx.m42.superizer.app.AppManifest
+import cx.m42.superizer.app.AppMetadata
+import cx.m42.superizer.app.AppSetupContext
+import cx.m42.superizer.app.SuperizerApp
+import cx.m42.superizer.app.localized
+import cx.m42.superizer.runtime.InstanceRuntime
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import openpost.contract.OpApps
+import openpost.contract.OpConfigs
+import openpost.contract.OpLinks
+import openpost.contract.OpenPostConfig
+import openpost.contract.PhotoEditorConfig
+import openpost.contract.VideoEditorConfig
+import openpost.data.OpClient
+import openpost.data.OpJson
+import openpost.data.connectionFor
+
+/** OpenPost: projects, review, content, tasks, media and settings of every connected server. */
+public class OpenPostApp : SuperizerApp<OpenPostConfig>() {
+
+    override val manifest: AppManifest = AppManifest(
+        id = OpApps.OpenPost,
+        version = "0.1.0",
+        metadata = AppMetadata(
+            title = localized("en" to "OpenPost", "ru" to "OpenPost"),
+            description = localized("en" to "Publications agents prepare and you approve", "ru" to "Публикации, которые готовят агенты, а согласуете вы"),
+            icon = AppIcon.Letter('P'),
+            category = "OpenPost",
+        ),
+        deepLinks = setOf(OpLinks.OPEN),
+        // The connections and the client of the servers, given by the shell.
+        requires = setOf(openpost.data.OpClient.Key),
+    )
+
+    override val configSpec: AppConfigSpec<OpenPostConfig> = OpConfigs.openPost
+
+    override fun setup(ctx: AppSetupContext) {
+        ctx.deepLink(OpLinks.OPEN) { q -> configSpec.encode(OpLinks.openPostConfig(q)) }
+    }
+
+    override fun launch(runtime: InstanceRuntime, config: OpenPostConfig): AppInstance = OpenPostInstance(runtime, config)
+}
+
+internal class OpenPostInstance(
+    val runtime: InstanceRuntime,
+    private val config: OpenPostConfig,
+) : AppInstance() {
+
+    override val chrome: StateFlow<AppChrome> = MutableStateFlow(AppChrome(fullscreen = true))
+
+    /** The shell gives it; a host without one (a test) gets a client over an empty session. */
+    val client: OpClient = runtime.service(OpClient.Key) ?: error("OpenPost needs the OpClient service of its shell")
+
+    val store = OpStore(client, runtime.scope)
+    val toasts = Toasts(runtime.scope)
+
+    private val fallback: Route get() = store.firstProject()?.let { Route.Home(it.first, it.second) } ?: Route.Projects()
+
+    val app = AppState(
+        start = config.at?.let { parseRoute(it, Route.Projects()) } ?: Route.Projects(),
+        toasts = toasts,
+        onPath = { remember() },
+        openEditor = ::openEditor,
+    )
+
+    /** Whether the start came from a link (the config) — then the last place does not override it. */
+    private val linked = config.at != null
+
+    override suspend fun onLaunch() {
+        if (!linked) {
+            runtime.storage.get(PLACE)?.let { raw ->
+                runCatching { OpJson.decodeFromString(AppState.Saved.serializer(), raw) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
+            }
+        }
+        runtime.scope.launch {
+            // A link made on another device names a connection this one does not have.
+            (app.route as? Route.InProject)?.let { r ->
+                val conn = client.connectionFor(r.conn, r.project)
+                if (conn != null && conn != r.conn) app.go(parseRoute(r.path().replaceFirst("c/${r.conn}/", "c/$conn/"), Route.Projects()))
+            }
+            store.refreshProjects()
+            // A fresh start with nothing chosen: the first project's home rather than the list of one.
+            if (app.route is Route.Projects && app.conn.isEmpty() && !linked) {
+                val first = store.firstProject()
+                if (first != null && store.projects.values.sumOf { it.size } == 1) app.go(Route.Home(first.first, first.second))
+            }
+        }
+    }
+
+    private fun remember() {
+        val saved = OpJson.encodeToString(AppState.Saved.serializer(), app.saved())
+        runtime.scope.launch { runtime.storage.set(PLACE, saved) }
+    }
+
+    override fun saveState(): JsonObject = OpJson.encodeToJsonElement(AppState.Saved.serializer(), app.saved()).jsonObject
+
+    override fun restore(state: JsonObject) {
+        runCatching { OpJson.decodeFromJsonElement(AppState.Saved.serializer(), state) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
+    }
+
+    private fun openEditor(to: Route.InProject) {
+        val target = when (to) {
+            is Route.Edits -> OpApps.VideoEditor to OpConfigs.videoEditor(
+                VideoEditorConfig(to.conn, to.project, to.pub, to.net, to.version, to.t, to.note, to.view),
+            )
+            is Route.Marks -> OpApps.PhotoEditor to OpConfigs.photoEditor(
+                PhotoEditorConfig(to.conn, to.project, to.pub, to.net, mark = to.mark, view = to.view),
+            )
+            else -> return
+        }
+        runtime.scope.launch {
+            runtime.navigation.openApp(target.first, target.second).onFailure { toasts.error(it) }
+        }
+    }
+
+    @Composable
+    override fun Content() = OpRoot(this)
+
+    private companion object {
+        const val PLACE = "place"
+    }
+}
