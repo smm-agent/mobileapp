@@ -63,10 +63,14 @@ public suspend fun OpClient.submit(conn: String, variantId: String): Result<Vari
     "submitVariant", Variant.serializer(), vars("v" to variantId),
 )
 
-public suspend fun OpClient.saveRevision(conn: String, variantId: String, content: String, note: String? = null): Result<SaveRevisionResult> = query(
+/**
+ * A new version with this text. The server takes a version as given: what is not passed is not in it, so the
+ * files and the title of the version being edited go along.
+ */
+public suspend fun OpClient.saveRevision(conn: String, variantId: String, content: String, mediaIds: List<String>, title: String? = null, note: String? = null): Result<SaveRevisionResult> = query(
     conn,
-    "mutation(\$v: ID!, \$t: String!, \$n: String) { saveVariantRevision(variantId: \$v, content: \$t, note: \$n) { revision { ${Gq.REVISION} } variant { ${Gq.VARIANT} } } }",
-    "saveVariantRevision", SaveRevisionResult.serializer(), vars("v" to variantId, "t" to content, "n" to note),
+    "mutation(\$v: ID!, \$t: String!, \$h: String, \$m: [ID!], \$n: String) { saveVariantRevision(variantId: \$v, content: \$t, title: \$h, mediaIds: \$m, note: \$n) { revision { ${Gq.REVISION} } variant { ${Gq.VARIANT} } } }",
+    "saveVariantRevision", SaveRevisionResult.serializer(), vars("v" to variantId, "t" to content, "h" to title, "m" to mediaIds, "n" to note),
 )
 
 public suspend fun OpClient.comment(conn: String, variantId: String, text: String): Result<ReviewEvent> = query(

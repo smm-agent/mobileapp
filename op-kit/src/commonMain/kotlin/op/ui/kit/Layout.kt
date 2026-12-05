@@ -152,11 +152,11 @@ fun RowLine(inset: Dp = 0.dp) {
 
 /** Short confirmations of what the person just did; they leave by themselves. */
 @Composable
-fun BoxScope.Toaster() {
+fun BoxScope.Toaster(bottom: Boolean = false) {
     val toasts = LocalToasts.current
     val phone = compact
     Column(
-        Modifier.align(if (phone) Alignment.TopCenter else Alignment.BottomEnd).padding(top = if (phone) safeArea().top else 0.dp).padding(if (phone) 12.dp else 24.dp).widthIn(max = 380.dp),
+        Modifier.align(if (bottom) Alignment.BottomCenter else if (phone) Alignment.TopCenter else Alignment.BottomEnd).padding(top = if (phone && !bottom) safeArea().top else 0.dp, bottom = if (bottom) safeArea().bottom + 72.dp else 0.dp).padding(if (phone) 12.dp else 24.dp).widthIn(max = 380.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         toasts.items.forEach { t ->

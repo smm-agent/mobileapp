@@ -14,6 +14,7 @@ import op.editor.VideoEditorApp
 import op.photo.PhotoEditorApp
 import openpost.contract.OP_SCHEME
 import openpost.contract.OpApps
+import openpost.contract.OpLinks
 import openpost.contract.OpSession
 import openpost.data.MobileApi
 import openpost.data.OpClient
@@ -50,9 +51,12 @@ class OpenPostHost(
         service(OpClient.Key, client)
     }
 
-    /** A link from outside — `openpost://app/…` — by whatever door it came. */
+    /** A link from outside — `openpost://app/…` or the web's QR `openpost://connect?…` — by whatever door it came. */
     fun deliver(link: String) {
-        if (link.startsWith("$OP_SCHEME://")) superizer.route.deliver(link)
+        if (!link.startsWith("$OP_SCHEME://")) return
+        val connect = "$OP_SCHEME://connect"
+        // The QR is OpenPost's «Подключить» screen with what it says; its parameters keep their encoding.
+        superizer.route.deliver(if (link.startsWith("$connect?")) OpLinks.open("connect/manual?" + link.substringAfter('?')) else link)
     }
 }
 

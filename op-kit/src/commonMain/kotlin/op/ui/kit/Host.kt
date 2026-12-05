@@ -26,7 +26,7 @@ import op.theme.OpTheme
  * toasts and the picture loader ([pictureHttp] adds the connection's token).
  */
 @Composable
-fun OpSurface(dark: Boolean, toasts: Toasts, pictureHttp: () -> HttpClient, absolute: (String, String) -> String, content: @Composable () -> Unit) {
+fun OpSurface(dark: Boolean, toastsBelow: Boolean = false, toasts: Toasts, pictureHttp: () -> HttpClient, absolute: (String, String) -> String, content: @Composable () -> Unit) {
     val coil = LocalPlatformContext.current
     val pictures = remember {
         Pictures(ImageLoader.Builder(coil).components { add(KtorNetworkFetcherFactory(httpClient = pictureHttp)) }.build(), absolute)
@@ -42,7 +42,7 @@ fun OpSurface(dark: Boolean, toasts: Toasts, pictureHttp: () -> HttpClient, abso
             }
             CompositionLocalProvider(LocalWindowClass provides cls, LocalSafeArea provides safe, LocalToasts provides toasts, LocalPictures provides pictures) {
                 content()
-                Box(Modifier.fillMaxSize()) { Toaster() }
+                Box(Modifier.fillMaxSize()) { Toaster(toastsBelow) }
             }
         }
     }

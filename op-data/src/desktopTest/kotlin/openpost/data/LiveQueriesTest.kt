@@ -61,6 +61,13 @@ class LiveQueriesTest {
     }
 
     @Test
+    fun editingTheTextKeepsTheFiles() = live { conn, p ->
+        val v = client.reviewQueue(conn, p).getOrThrow().groups.flatMap { it.variants }.first { it.mediaIds.isNotEmpty() }
+        val saved = client.saveRevision(conn, v.id, v.content + " ", v.mediaIds, null, "test").getOrThrow()
+        assertTrue(saved.revision.mediaIds == v.mediaIds && saved.variant.mediaIds == v.mediaIds, "the files went along")
+    }
+
+    @Test
     fun aChangeOnTheServerArrivesOnTheLiveStream() = live { conn, p ->
         val video = client.reviewQueue(conn, p).getOrThrow().groups.flatMap { it.variants }.first()
         kotlinx.coroutines.coroutineScope {

@@ -228,7 +228,7 @@ private fun Side(r: Route.Pub, p: Publication, v: Variant) {
                 Button(tr("Сохранить"), enabled = draft.isNotBlank() && draft != v.content && !saving, loading = saving, size = ButtonSize.Sm, modifier = Modifier.mark("text-save"), onClick = {
                     saving = true
                     store.scope.launch {
-                        store.client.saveRevision(r.conn, v.id, draft.trim(), tr("Правка вручную")).onSuccess { res ->
+                        store.client.saveRevision(r.conn, v.id, draft.trim(), v.mediaIds, v.revisions.firstOrNull { it.id == v.currentRevisionId }?.title, tr("Правка вручную")).onSuccess { res ->
                             store.changed()
                             app.go(r.copy(view = null))
                             app.toast(tr("Версия {0} сохранена", res.revision.number), tr("Прежняя осталась в истории"))
@@ -539,7 +539,7 @@ private fun HistoryView(r: Route.Pub, p: Publication, v: Variant) {
             )
             if (sel !== revs.last() && v.status != "published") Button(tr("Вернуть эту версию"), variant = ButtonVariant.Outline, modifier = Modifier.mark("restore"), onClick = {
                 store.scope.launch {
-                    store.client.saveRevision(r.conn, v.id, sel.content, tr("Возврат к версии {0}", sel.number)).onSuccess { res ->
+                    store.client.saveRevision(r.conn, v.id, sel.content, sel.mediaIds, sel.title, tr("Возврат к версии {0}", sel.number)).onSuccess { res ->
                         store.changed()
                         app.go(r.copy(v = null))
                         app.toast(tr("Версия {0} сохранена", res.revision.number), tr("Текст как в версии {0}", sel.number))

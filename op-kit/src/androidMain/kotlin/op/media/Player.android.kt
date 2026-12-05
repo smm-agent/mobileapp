@@ -1,7 +1,15 @@
 package op.media
 
 import android.view.ViewGroup
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -19,7 +27,7 @@ import kotlinx.coroutines.delay
 /** ExoPlayer (Media3) in a PlayerView without its controls: the screen draws its own. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>) {
     val context = LocalContext.current
     val player = remember { ExoPlayer.Builder(context).build() }
 
@@ -72,6 +80,8 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
         }
     }
 
+    // Compose draws over the player's view, so the marks are a canvas of its own on top.
+    Box(modifier) {
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -82,6 +92,30 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
                 this.player = player
             }
         },
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
     )
+        val ratio = player.videoSize.let { v -> if (v.width > 0 && v.height > 0) v.width.toFloat() / v.height else 9f / 16f }
+        Canvas(Modifier.fillMaxSize()) {
+            // The picture inside the box, as RESIZE_MODE_FIT places it.
+            val wide = size.width / size.height > ratio
+            val w = if (wide) size.height * ratio else size.width
+            val h = if (wide) size.height else size.width / ratio
+            val left = (size.width - w) / 2
+            val top = (size.height - h) / 2
+            marks.forEach { m ->
+                val color = Color(m.argb)
+                val cx = left + m.x / 100f * w
+                val cy = top + m.y / 100f * h
+                if (m.w >= 1f && m.h >= 1f) {
+                    val mw = m.w / 100f * w
+                    val mh = m.h / 100f * h
+                    drawRect(color.copy(alpha = 0.18f), Offset(cx - mw / 2, cy - mh / 2), Size(mw, mh))
+                    drawRect(color, Offset(cx - mw / 2, cy - mh / 2), Size(mw, mh), style = Stroke(2.dp.toPx()))
+                } else {
+                    drawCircle(color, 7.dp.toPx(), Offset(cx, cy))
+                    drawCircle(Color.White, 9.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                }
+            }
+        }
+    }
 }

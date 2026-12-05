@@ -56,4 +56,7 @@ internal interface PlayerEngine {
  * the app lies over it (a dialog) — in a browser the HTML element would show through it, so it is taken away.
  */
 @Composable
-expect fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier = Modifier, covered: Boolean = false)
+expect fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier = Modifier, covered: Boolean = false, marks: List<FrameMark> = emptyList())
+
+/** A mark over the frame, in percent of the picture by its centre; [w] and [h] — 0 for a point. ARGB colour. */
+data class FrameMark(val x: Float, val y: Float, val w: Float, val h: Float, val argb: Long)

@@ -1,9 +1,10 @@
 package op.editor
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,10 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -80,6 +79,7 @@ import cx.m42.superizer.ui.platform.SystemBackHandler
 import op.i18n.I18n
 import op.i18n.tr
 import op.mark
+import op.media.FrameMark
 import op.media.VideoSurface
 import op.media.rememberFilePicker
 import op.theme.Type
@@ -130,7 +130,8 @@ internal fun EditorScreen(e: VideoEditorInstance) {
     LaunchedEffect(s) { s.start() }
     val error by s.player.error.collectAsState()
     LaunchedEffect(error) { if (error != null) s.playerFailed() }
-    OpSurface(dark = true, toasts = e.toasts, pictureHttp = { e.client.pictureHttp }, absolute = e.client::absolute) {
+    // Toasts below: over the picture they would be hidden by the browser's <video>.
+    OpSurface(dark = true, toastsBelow = true, toasts = e.toasts, pictureHttp = { e.client.pictureHttp }, absolute = e.client::absolute) {
         // Back closes what is open on the editor first; then the editor itself is closed by the host.
         SystemBackHandler(enabled = s.view != null || s.selected != null) {
             if (s.view != null) { s.view = null; s.draft = null } else s.selected = null
@@ -209,51 +210,44 @@ private fun Preview(s: EditorState, modifier: Modifier) {
     val av = s.media?.av
     val ratio = if (av?.width != null && av.height != null && av.height!! > 0) av.width!!.toFloat() / av.height!! else 9f / 16f
     BoxWithConstraints(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
-        VideoSurface(s.url, s.player, Modifier.fillMaxSize().mark("editor:video"), covered = s.view in setOf("list", "thread", "versions", "send"))
+        // The marks of the moment (and of the chosen edit), and the one being drawn.
+        val marks = buildList {
+            s.draft?.area?.let { add(FrameMark(it.x, it.y, it.w, it.h, 0xFFFFFFFF)) }
+            s.shown.filter { n -> n.id == s.selected || (now >= n.startSec - 0.05 && now <= (n.endSec ?: (n.startSec + 0.6))) }
+                .forEach { n -> n.area()?.let { a -> add(FrameMark(a.x, a.y, a.w, a.h, noteColor(n.status).toArgb().toLong())) } }
+        }
+        VideoSurface(s.url, s.player, Modifier.fillMaxSize().mark("editor:video"), covered = s.view in setOf("list", "thread", "versions", "send"), marks = marks)
         s.problem?.let { Text(it, Modifier.mark("editor:problem").padding(16.dp), color = Color(0xFFFF8A80)) }
         // The frame inside the box, as the picture is fitted.
         val boxRatio = maxWidth / maxHeight
         val w = if (boxRatio > ratio) maxHeight * ratio else maxWidth
         val h = if (boxRatio > ratio) maxHeight else maxWidth / ratio
-        var from by remember { mutableStateOf<Offset?>(null) }
         val marking = s.view == "area"
-        Canvas(
+        Box(
             Modifier.size(w, h).mark("editor:frame")
-                .then(
-                    if (!marking) Modifier.pointerInput(Unit) { detectTapGestures { s.player.toggle() } }
-                    else Modifier
-                        .pointerInput(Unit) {
-                            detectTapGestures { at -> s.draft = s.draft?.copy(area = Area(percent(at.x, size.width), percent(at.y, size.height), 0f, 0f)) }
-                        }
-                        .pointerInput(Unit) {
-                            detectDragGestures(onDragStart = { from = it }) { change, _ ->
-                                val a = from ?: return@detectDragGestures
-                                val b = change.position
-                                s.draft = s.draft?.copy(
-                                    area = Area(percent((a.x + b.x) / 2, size.width), percent((a.y + b.y) / 2, size.height), percent(kotlin.math.abs(b.x - a.x), size.width), percent(kotlin.math.abs(b.y - a.y), size.height)),
-                                )
-                            }
-                        },
-                ),
-        ) {
-            fun mark(area: Area, color: Color) {
-                val cx = area.x / 100f * size.width
-                val cy = area.y / 100f * size.height
-                if (area.w >= 1f && area.h >= 1f) {
-                    val aw = area.w / 100f * size.width
-                    val ah = area.h / 100f * size.height
-                    drawRect(color.copy(alpha = 0.18f), Offset(cx - aw / 2, cy - ah / 2), Size(aw, ah))
-                    drawRect(color, Offset(cx - aw / 2, cy - ah / 2), Size(aw, ah), style = Stroke(2.dp.toPx()))
-                } else {
-                    drawCircle(color, 7.dp.toPx(), Offset(cx, cy))
-                    drawCircle(Color.White, 9.dp.toPx(), Offset(cx, cy), style = Stroke(2.dp.toPx()))
+                // Keyed by the mode: one key for both would leave the first mode's gestures running in the other.
+                .pointerInput(marking) {
+                    detectTapGestures { at ->
+                        if (marking) s.draft = s.draft?.copy(area = Area(percent(at.x, size.width), percent(at.y, size.height), 0f, 0f))
+                        else s.player.toggle()
+                    }
                 }
-            }
-            val draft = s.draft
-            if (draft?.area != null) mark(draft.area, Color.White)
-            s.shown.filter { n -> n.id == s.selected || (now >= n.startSec - 0.05 && now <= (n.endSec ?: (n.startSec + 0.6))) }
-                .forEach { n -> n.area()?.let { mark(it, noteColor(n.status)) } }
-        }
+                .pointerInput(marking) {
+                    // From where the finger went down, not from where the gesture was recognised.
+                    if (marking) awaitEachGesture {
+                        val down = awaitFirstDown()
+                        val a = down.position
+                        drag(down.id) { change ->
+                        val b = change.position
+                        if ((b - a).getDistance() < viewConfiguration.touchSlop) return@drag
+                        change.consume()
+                        s.draft = s.draft?.copy(
+                            area = Area(percent((a.x + b.x) / 2, size.width), percent((a.y + b.y) / 2, size.height), percent(kotlin.math.abs(b.x - a.x), size.width), percent(kotlin.math.abs(b.y - a.y), size.height)),
+                        )
+                        }
+                    }
+                },
+        )
     }
 }
 
@@ -282,9 +276,9 @@ private fun Clock(s: EditorState) {
 }
 
 @Composable
-private fun Tool(icon: ImageVector, label: String, key: String, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Tool(icon: ImageVector, label: String, key: String, enabled: Boolean = true, modifier: Modifier = Modifier.width(74.dp), onClick: () -> Unit) {
     Column(
-        Modifier.width(74.dp).mark("editor:$key").clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
+        modifier.mark("editor:$key").clip(RoundedCornerShape(10.dp)).clickable(enabled = enabled, onClick = onClick).padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -321,14 +315,15 @@ private fun SelectedTools(s: EditorState) {
             Text(span(n) + " · " + (n.text?.takeIf { it.isNotBlank() } ?: n.chunk?.name ?: kindName(n.kind)), Modifier.weight(1f), style = Type.caption, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         n.reply?.let { Text(tr("Агент: {0}", it), Modifier.padding(horizontal = 14.dp).mark("editor:reply"), style = Type.caption, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Key(Lucide.ChevronLeft, tr("Назад к инструментам"), "unselect") { s.selected = null; s.view = null }
-            Tool(Lucide.Pencil, tr("Изменить"), "note-edit", s.editable && n.status == "open") { s.edit(n) }
-            Tool(Lucide.Move, tr("Сдвинуть"), "note-move", s.editable && n.status == "open") { s.view = "move" }
-            if (n.status == "open") Tool(Lucide.Check, tr("Решено"), "note-done", s.editable) { s.resolve(n, true) }
-            else Tool(Lucide.RotateCcw, tr("Открыть"), "note-reopen", s.editable) { s.resolve(n, false) }
-            Tool(Lucide.MessageCircle, tr("Обсудить"), "note-thread") { s.view = "thread" }
-            Tool(Lucide.Trash2, tr("Удалить"), "note-delete", s.editable) { s.delete(n) }
+            Tool(Lucide.Pencil, tr("Изменить"), "note-edit", s.editable && n.status == "open", Modifier.weight(1f)) { s.edit(n) }
+            Tool(Lucide.Move, tr("Сдвинуть"), "note-move", s.editable && n.status == "open", Modifier.weight(1f)) { s.view = "move" }
+            if (n.status == "open") Tool(Lucide.Check, tr("Решено"), "note-done", s.editable, Modifier.weight(1f)) { s.resolve(n, true) }
+            else Tool(Lucide.RotateCcw, tr("Открыть"), "note-reopen", s.editable, Modifier.weight(1f)) { s.resolve(n, false) }
+            Tool(Lucide.MessageCircle, tr("Обсудить"), "note-thread", modifier = Modifier.weight(1f)) { s.view = "thread" }
+            // The server keeps an edit that already has an answer: it is history.
+            Tool(Lucide.Trash2, tr("Удалить"), "note-delete", s.editable && n.reply == null && n.thread.isEmpty(), Modifier.weight(1f)) { s.delete(n) }
         }
     }
 }
