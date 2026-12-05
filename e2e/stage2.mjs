@@ -13,7 +13,20 @@ async function check(name, fn) {
     await shot(page, "fail-" + results.length);
   }
 }
-const config = async () => Object.fromEntries((await waitTag(page, "video-editor:config")).text.split(" ").map((kv) => kv.split("=")));
+// The editor shows no ids: its list of edits is compared with the server's notes of the variant it was given.
+// In a tab of its own: Compose's accessibility layer on the web keeps a closed dialog's elements.
+const listed = async () => {
+  const tab = await page.context().newPage();
+  const q = `conn=otherdevice&project=${ids.project}&pub=${ids.pub}&net=${ids.net}&view=list`;
+  await tab.goto(APP + "?link=" + encodeURIComponent(`openpost://app/video-editor/edits?${q}`));
+  await waitTag(tab, /^op:editor:note-/, 40000);
+  await tab.waitForTimeout(1200);
+  const found = Object.keys(await tags(tab)).filter((t) => t.startsWith("op:editor:note-")).map((t) => t.slice("op:editor:note-".length));
+  await tab.close();
+  return found.sort();
+};
+const openNotes = async (variant) => (await gql(`{ videoNotes(variantId:"${variant}") { id status } }`)).videoNotes.filter((n) => n.status === "open").map((n) => n.id).sort();
+const clock = async () => (await waitTag(page, "op:editor:time")).text;
 const gql = (query) => page.evaluate(async ([server, query]) => {
   const conn = JSON.parse(localStorage.getItem("openpost:connections"))[0];
   const r = await fetch(`${server}/graphql`, { method: "POST", headers: { Authorization: `Bearer ${localStorage.getItem("openpost:token:" + conn.id)}`, "Content-Type": "application/json" }, body: JSON.stringify({ query }) });
@@ -31,51 +44,53 @@ await check("1. чистый запуск открывает OpenPost, не до
 
 await signIn(page);
 let variantId, ids;
-await check("2. «Правки видео» открывает редактор с настоящими id", async () => {
+await check("2. «Правки видео» открывает редактор того же варианта", async () => {
   await click(page, "op:tab:Review", { settle: 2500 });
   await click(page, "op:f:video");
   const card = await waitTag(page, /^op:queue:/);
   variantId = card.id.split(":")[2];
+  const v = (await gql(`{ variant(id:"${variantId}") { publicationId publication { projectId } } }`)).variant;
+  ids = { net: variantId, pub: v.publicationId, project: v.publication.projectId };
   await page.mouse.click(card.x + 80, card.y + 90);
   await settle(1500);
-  await click(page, "op:open-edits", { settle: 4000 });
-  ids = await config();
-  const v = (await gql(`{ variant(id:"${variantId}") { publicationId currentRevisionNumber publication { projectId } } }`)).variant;
-  assert.equal(ids.net, variantId);
-  assert.equal(ids.pub, v.publicationId);
-  assert.equal(ids.project, v.publication.projectId);
-  assert.equal(Number(ids.v), v.currentRevisionNumber);
-  assert.ok(ids.conn.length > 0);
+  await click(page, "op:open-edits", { settle: 5000 });
   assert.equal((await video(page)).ready, 4);
+  const expected = await openNotes(variantId);
+  assert.ok(expected.length > 0);
   await shot(page, "s2-2-editor");
-  return `net=${ids.net.slice(-6)} v=${ids.v}`;
+  assert.ok((await tags(page))["op:editor:tool-list"].text.includes(String(expected.length)), "the editor counts this variant's edits");
+  return `правок: ${expected.length}`;
 });
 
 await check("плеер: пуск и перемотка", async () => {
-  await click(page, "video-editor:play", { settle: 2000 });
+  await click(page, "op:editor:play", { settle: 2000 });
   const playing = await video(page);
   assert.ok(playing.t > 0.5 && !playing.paused, JSON.stringify(playing));
-  const seek = await waitTag(page, "video-editor:seek");
-  await page.mouse.click(seek.x + seek.w * 0.8, seek.y + seek.h / 2);
+  await click(page, "op:editor:play", { settle: 500 });
+  const line = await waitTag(page, "op:editor:timeline");
+  const from = (await video(page)).t;
+  await page.mouse.move(line.x + line.w * 0.8, line.y + line.h * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(line.x + line.w * 0.2, line.y + line.h * 0.5, { steps: 10 });
+  await page.mouse.up();
   await settle(1200);
   const sought = await video(page);
-  assert.ok(sought.t > 10, JSON.stringify(sought));
-  return `t ${playing.t} → ${sought.t}`;
+  assert.ok(sought.t > from + 3, `drag of the timeline: ${from} → ${sought.t}`);
+  return `пуск ${playing.t} с; перетаскивание ${from} → ${sought.t}`;
 });
 
 const onSamePublication = async () => {
   await waitTag(page, "op:key:link");
   await reveal(page, "op:open-edits");
   assert.equal(await has("op:f:video"), false, "the list, not the publication");
-  assert.equal(await has("video-editor:done"), false);
+  assert.equal(await has("op:editor:close"), false);
 };
 
 await check("3. «Готово» возвращает на ту же публикацию", async () => {
-  await click(page, "video-editor:done", { settle: 3000 });
+  await click(page, "op:editor:close", { settle: 3000 });
   await onSamePublication();
   await shot(page, "s2-3-after-done");
-  await click(page, "op:open-edits", { settle: 3500 });
-  assert.equal((await config()).net, variantId, "the same variant was chosen");
+  await click(page, "op:open-edits", { settle: 4000 });
 });
 
 await check("5a. «Назад» браузера из редактора — на публикацию", async () => {
@@ -95,6 +110,10 @@ await check("5b. ещё «Назад» — в очередь, потом на г
   assert.ok(page.url().startsWith(APP), page.url());
 });
 
+await check("2б. в редакторе список правок именно этого варианта", async () => {
+  assert.deepEqual(await listed(), await openNotes(variantId));
+});
+
 await check("6a. перезапуск на публикации — та же публикация", async () => {
   await click(page, "op:tab:Review", { settle: 2000 });
   const card = await waitTag(page, `op:queue:${variantId}`);
@@ -105,30 +124,29 @@ await check("6a. перезапуск на публикации — та же п
   await reveal(page, "op:open-edits");
 });
 
-await check("6b. перезапуск в редакторе — редактор с тем же конфигом, «Готово» на публикацию", async () => {
-  await click(page, "op:open-edits", { settle: 3500 });
-  const before = await config();
+await check("6b. перезапуск в редакторе — редактор на том же месте, «×» на публикацию", async () => {
+  await click(page, "op:open-edits", { settle: 4000 });
+  await click(page, "op:editor:next", { settle: 1500 });
+  const before = await clock();
   await page.reload();
-  await waitTag(page, "video-editor:config", 40000);
-  assert.deepEqual(await config(), before);
-  await click(page, "video-editor:done", { settle: 3000 });
+  await waitTag(page, "op:editor:time", 40000);
+  await settle(4000);
+  assert.equal(await clock(), before);
+  await click(page, "op:editor:close", { settle: 3000 });
   await onSamePublication();
   await shot(page, "s2-6-restart-done");
+  return before;
 });
 
 const link = (l) => APP + "?link=" + encodeURIComponent(l);
-await check("4a. ссылка сразу открывает редактор (чужой conn находится по проекту), «Готово» — на публикацию", async () => {
-  const q = `conn=otherdevice&project=${ids.project}&pub=${ids.pub}&net=${ids.net}&v=${ids.v}&t=7`;
+await check("4a. ссылка сразу открывает редактор (чужой conn находится по проекту), «×» — на публикацию", async () => {
+  const q = `conn=otherdevice&project=${ids.project}&pub=${ids.pub}&net=${ids.net}&t=7`;
   await page.goto(link(`openpost://app/video-editor/edits?${q}`));
-  await waitTag(page, "video-editor:config", 40000);
-  await settle(3500);
-  const c = await config();
-  assert.equal(c.net, ids.net);
-  assert.equal(c.t, "7");
-  const v = await video(page);
-  assert.ok(Math.abs(v.t - 7) < 0.5, "opened at t=7: " + v.t);
+  await waitTag(page, "op:editor:time", 40000);
+  await settle(4500);
+  assert.ok((await clock()).startsWith("00:07"), "opened at t=7: " + (await clock()));
   await shot(page, "s2-4-link-editor");
-  await click(page, "video-editor:done", { settle: 3500 });
+  await click(page, "op:editor:close", { settle: 3500 });
   await onSamePublication();
   assert.ok(!page.url().includes("link="), "the link left the address");
 });
@@ -136,7 +154,7 @@ await check("4a. ссылка сразу открывает редактор (ч
 await check("4b. «Назад» после этого не возвращает в редактор", async () => {
   await page.goBack();
   await settle(2500);
-  assert.equal(await has("video-editor:done"), false);
+  assert.equal(await has("op:editor:close"), false);
 });
 
 await check("4c. ссылка открывает конкретную публикацию в OpenPost", async () => {

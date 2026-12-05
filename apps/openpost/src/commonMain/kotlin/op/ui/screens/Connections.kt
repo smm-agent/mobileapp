@@ -135,7 +135,8 @@ fun ConnectScreen(r: Route.Connect) {
                         busy = true
                         error = null
                         val first = connections.isEmpty()
-                        val name = title.trim().ifEmpty { null }
+                        // The QR suggests a name; typing replaces it.
+                        val name = title.trim().ifEmpty { r.name }
                         // The app's scope: this screen goes away the moment the first connection is added.
                         store.scope.launch {
                             finish(first, if (password) store.session.login(server, email, secret, name, color) else store.session.pair(server, code, name, color))

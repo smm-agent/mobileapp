@@ -79,6 +79,7 @@ import cx.m42.superizer.ui.platform.SystemBackHandler
 import op.i18n.I18n
 import op.i18n.tr
 import op.mark
+import op.media.DarkSystemBars
 import op.media.FrameMark
 import op.media.VideoSurface
 import op.media.rememberFilePicker
@@ -127,6 +128,7 @@ internal fun EditorScreen(e: VideoEditorInstance) {
     val lang by e.runtime.locale.langTag.collectAsState()
     I18n.lang = if (lang.startsWith("en")) "en" else "ru"
     val s = e.state
+    DarkSystemBars()
     LaunchedEffect(s) { s.start() }
     val error by s.player.error.collectAsState()
     LaunchedEffect(error) { if (error != null) s.playerFailed() }

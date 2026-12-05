@@ -1,0 +1,73 @@
+# OpenPost — приложение на Superizer
+
+Локальный репозиторий, никуда не пушится. Android и wasm. Что сделано и чем проверено — `PROGRESS.md`.
+
+```
+composeApp/       оболочка: регистрация приложений, подключения (OpSession), точки входа
+op-contract/      id приложений, конфиги переходов и ссылки, интерфейс сессии
+op-data/          mobile API, GraphQL v2, живые обновления (SSE), модели, капча
+op-kit/           тема, компоненты, RU + EN, плеер, выбор файла, QR-сканер
+apps/openpost/    основное приложение
+apps/video-editor/   правки по видео
+apps/photo-editor/   метки на картинке
+e2e/              проходы в браузере (Playwright) и на эмуляторе (adb)
+superizer  ->     /prj/superizer-openpost (ссылка, не в git)
+```
+
+## Сервер (локальный, тестовые данные)
+
+```bash
+cd /prj/layers-fw/openpost          # ветка mobile-app
+devtools/mobile-dev/run.sh          # пересоздать данные и запустить оба сервера (~2 мин)
+devtools/mobile-dev/run.sh stop
+```
+
+| Сервер | Аккаунты |
+|---|---|
+| http://localhost:17280 (с капчей) | anna@example.com / anna-dev-2026 · bob@example.com / bob-dev-2026 |
+| http://localhost:17281 | anna@example.com / anna-second-2026 · carol@example.com / carol-dev-2026 |
+
+QR: вход в веб → меню аватара → «Подключить приложение» (`/profile/app`).
+
+## Приложение
+
+```bash
+# браузер
+./gradlew :composeApp:wasmJsBrowserDevelopmentExecutableDistribution
+cd composeApp/build/dist/wasmJs/developmentExecutable && python3 -I -m http.server 8090 --bind 127.0.0.1
+# → http://localhost:8090/
+
+# Android
+./gradlew :composeApp:assembleDebug
+adb install -r composeApp/build/outputs/apk/debug/composeApp-debug.apk
+adb reverse tcp:17280 tcp:17280 && adb reverse tcp:17281 tcp:17281   # localhost устройства → эта машина
+```
+
+Ссылки:
+
+- `openpost://app/openpost/open?at=<путь экрана>` — любой экран OpenPost (`c/<conn>/p/<project>/…`);
+- `openpost://app/video-editor/edits?conn=&project=&pub=&net=&v=&t=&note=&view=`;
+- `openpost://app/photo-editor/marks?conn=&project=&pub=&net=&media=&mark=&view=`;
+- `openpost://connect?v=1&server=&code=&name=` — то, что в QR.
+
+В браузере ссылка передаётся как `?link=<openpost://…, percent-encoded>`. `conn` — локальный id устройства; если он
+неизвестен, подключение находится по id проекта.
+
+## Проверки
+
+```bash
+./gradlew desktopTest checkDependencyRules                 # unit и контрактные тесты, правила зависимостей
+OPENPOST_LIVE=1 ./gradlew :op-data:desktopTest --rerun     # против dev-серверов
+
+# браузер (нужны серверы и статика на :8090); перед actions.mjs и stage2.mjs пересоздать данные
+cd e2e
+xvfb-run -a node stage2.mjs      # переходы, ссылки, «Назад», перезапуск
+xvfb-run -a node actions.mjs     # действия с проверкой на сервере
+xvfb-run -a node screens.mjs     # каждый экран по ссылке, телефон и планшет → screens/web/
+
+# эмулятор или устройство
+python3 -I e2e/stage2_android.py && python3 -I e2e/actions_android.py
+```
+
+Браузерные проходы идут в headed Chromium под Xvfb с Mesa: headless (SwiftShader) на снимках теряет canvas вокруг
+`<video>`.
