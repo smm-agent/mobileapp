@@ -37,6 +37,30 @@ public data class NativeNote(
     val canChange: Boolean,
     val canResolve: Boolean,
     val canDelete: Boolean,
+    /** The colour of its kind, 0xAARRGGBB, as the site's timeline: comment violet, text sky, image emerald, audio orange, chunk pink. */
+    val kindArgb: Long,
+    /** Placed on another cut of the video (an older revision): drawn faded and not editable. */
+    val ghost: Boolean,
+    /** Where its bar ends on the timeline: [endSec], or for a sound the start + its file's length; NaN — a point. */
+    val drawEndSec: Double,
+    /** The picture or sound file of an «image» / «audio» edit: a path for [NativeEditorRegistry.loadImage], or null. */
+    val assetUrl: String?,
+    val assetName: String?,
+)
+
+/** A piece of the video from the agent's edit data: a scene (with its label) or a subtitle (with its text). */
+public data class NativeSpan(val startSec: Double, val endSec: Double, val text: String)
+
+/** The sprite of frames of the video: [count] tiles of [tileW]×[tileH] in [cols]×[rows], one every [intervalSec]. */
+public data class NativeStoryboard(
+    /** A path for [NativeEditorRegistry.loadImage] (it needs the connection's token). */
+    val url: String,
+    val intervalSec: Double,
+    val count: Int,
+    val cols: Int,
+    val rows: Int,
+    val tileW: Int,
+    val tileH: Int,
 )
 
 public data class NativeMessage(val who: String, val whenText: String, val text: String)
@@ -94,8 +118,18 @@ public data class NativeEditorSnapshot(
     val rangeStarted: Boolean,
     /** Where the pressed «Отрезок» began, in seconds; NaN when it was not pressed. */
     val rangeFromSec: Double,
-    /** The edits of the video, in the order of time, open and settled. */
+    /**
+     * The edits of the video, in the order of time, open and settled — also those placed on other revisions
+     * ([NativeNote.ghost]), as the site shows them. Times are where the edit is in the revision on screen.
+     */
     val notes: List<NativeNote>,
+    /** Timeline tracks, as on the site: frames, the agent's scenes and subtitles, the sound. Empty / null — no track. */
+    val storyboard: NativeStoryboard?,
+    val scenes: List<NativeSpan>,
+    val subtitles: List<NativeSpan>,
+    /** Peaks of the sound, one every [waveformBucketSec], 0..1. */
+    val waveformPeaks: FloatArray,
+    val waveformBucketSec: Double,
     val openCount: Int,
     val draft: NativeDraft?,
     val versions: List<NativeVersion>,

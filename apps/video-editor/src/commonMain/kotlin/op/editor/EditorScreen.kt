@@ -102,7 +102,9 @@ internal fun time(sec: Double): String {
     return "${(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}"
 }
 
-internal fun span(n: VideoNote): String = time(n.startSec) + (n.endSec?.let { "–" + time(it) } ?: "")
+internal fun span(n: VideoNote): String = span(n.startSec, n.endSec)
+
+internal fun span(start: Double, end: Double?): String = time(start) + (end?.let { "–" + time(it) } ?: "")
 
 internal fun kindName(k: String): String = when (k) {
     "comment" -> tr("Комментарий")
@@ -315,13 +317,13 @@ private fun SelectedTools(s: EditorState) {
         n.reply?.let { Text(tr("Агент: {0}", it), Modifier.padding(horizontal = 14.dp).mark("editor:reply"), style = Type.caption, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Key(Lucide.ChevronLeft, tr("Назад к инструментам"), "unselect") { s.selected = null; s.view = null }
-            Tool(Lucide.Pencil, tr("Изменить"), "note-edit", s.editable && n.status == "open", Modifier.weight(1f)) { s.edit(n) }
-            Tool(Lucide.Move, tr("Сдвинуть"), "note-move", s.editable && n.status == "open", Modifier.weight(1f)) { s.view = "move" }
+            Tool(Lucide.Pencil, tr("Изменить"), "note-edit", s.editable && n.status == "open" && !s.ghost(n), Modifier.weight(1f)) { s.edit(n) }
+            Tool(Lucide.Move, tr("Сдвинуть"), "note-move", s.editable && n.status == "open" && !s.ghost(n), Modifier.weight(1f)) { s.view = "move" }
             if (n.status == "open") Tool(Lucide.Check, tr("Решено"), "note-done", s.editable, Modifier.weight(1f)) { s.resolve(n, true) }
             else Tool(Lucide.RotateCcw, tr("Открыть"), "note-reopen", s.editable, Modifier.weight(1f)) { s.resolve(n, false) }
             Tool(Lucide.MessageCircle, tr("Обсудить"), "note-thread", modifier = Modifier.weight(1f)) { s.view = "thread" }
             // The server keeps an edit that already has an answer: it is history.
-            Tool(Lucide.Trash2, tr("Удалить"), "note-delete", s.editable && n.reply == null && n.thread.isEmpty(), Modifier.weight(1f)) { s.delete(n) }
+            Tool(Lucide.Trash2, tr("Удалить"), "note-delete", s.editable && !s.ghost(n) && n.reply == null && n.thread.isEmpty(), Modifier.weight(1f)) { s.delete(n) }
         }
     }
 }

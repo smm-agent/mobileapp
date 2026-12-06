@@ -1,7 +1,12 @@
 package openpost.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 
 /** The models as GraphQL v2 returns them (layers/app-openpost/graphql/v2/schema.ts). Only what the screens read. */
 
@@ -86,9 +91,34 @@ public data class Revision(
     /** agent | human */
     val authorType: String = "",
     val note: String? = null,
+    /** The agent's edit data of a video revision, `{scenes, subtitles}`: read it through [edit]. */
     val video: JsonElement? = null,
     val createdAt: String = "",
-)
+) {
+    /** Scenes and subtitles of this revision, as the site's timeline draws them; empty when there are none. */
+    val edit: RevisionVideo get() = RevisionVideo.of(video)
+}
+
+/** A piece of a video: a scene (its label) or a subtitle (its text). Times in seconds. */
+public data class VideoSpan(val start: Double, val end: Double, val text: String)
+
+public data class RevisionVideo(val scenes: List<VideoSpan> = emptyList(), val subtitles: List<VideoSpan> = emptyList()) {
+    public companion object {
+        /** The stored JSON — an object, or the same as a string on some servers — never throws. */
+        public fun of(value: JsonElement?): RevisionVideo {
+            var v = value
+            if (v is JsonPrimitive && v.isString) v = runCatching { OpJson.parseToJsonElement(v.content) }.getOrNull()
+            val o = v as? JsonObject ?: return RevisionVideo()
+            fun spans(key: String, text: String): List<VideoSpan> = (o[key] as? JsonArray).orEmpty().mapNotNull { item ->
+                val i = item as? JsonObject ?: return@mapNotNull null
+                val start = (i["start"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+                val end = (i["end"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
+                VideoSpan(start, end, (i[text] as? JsonPrimitive)?.contentOrNull.orEmpty())
+            }.sortedBy { it.start }
+            return RevisionVideo(spans("scenes", "label"), spans("subtitles", "text"))
+        }
+    }
+}
 
 @Serializable
 public data class PublicationInfo(

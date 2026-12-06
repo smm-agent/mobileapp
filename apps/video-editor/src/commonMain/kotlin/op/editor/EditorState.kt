@@ -18,6 +18,7 @@ import openpost.contract.VideoEditorConfig
 import openpost.data.Media
 import openpost.data.OpClient
 import openpost.data.Revision
+import openpost.data.RevisionVideo
 import openpost.data.Variant
 import openpost.data.VideoNote
 import openpost.data.addVideoNote
@@ -132,6 +133,38 @@ internal class EditorState(
 
     val open: List<VideoNote> get() = shown.filter { it.status == "open" }
 
+    /**
+     * The edits on the timeline, as the site draws them: every edit of the video, also those placed on another cut
+     * ([ghost]), in the order of where they are in the revision on screen ([timeOf]).
+     */
+    val timeline: List<VideoNote>
+        get() = notes.filter { it.mediaKind != "image" }.sortedBy { timeOf(it).first }
+
+    /** Where an edit is in the revision on screen: the agent may have moved it there when it settled it. */
+    fun timeOf(n: VideoNote): Pair<Double, Double?> {
+        val moved = n.newStartSec
+        return if (moved != null && n.resolvedRevisionId != null && n.resolvedRevisionId == revision?.id) moved to n.newEndSec
+        else n.startSec to n.endSec
+    }
+
+    /**
+     * Placed on another cut (an older revision's video), not the one on screen: drawn faded, not changed. An edit
+     * of no particular video (an old one, without mediaId) belongs to every cut.
+     */
+    fun ghost(n: VideoNote): Boolean {
+        val r = revision ?: return false
+        return n.mediaId != null && n.mediaId != media?.id && n.resolvedRevisionId != r.id
+    }
+
+    /** Where its bar ends: its end, or for a sound the start and its file's length (5 s when unknown). */
+    fun drawEnd(n: VideoNote): Double? {
+        val (start, end) = timeOf(n)
+        return if (n.kind == "audio") end ?: (start + (n.asset?.av?.durationSec ?: 5.0)) else end
+    }
+
+    /** The agent's scenes and subtitles of the revision on screen. */
+    val edit: RevisionVideo get() = revision?.edit ?: RevisionVideo()
+
     val note: VideoNote? get() = notes.firstOrNull { it.id == selected }
 
     val now: Double get() = player.positionMs.value / 1000.0
@@ -199,7 +232,7 @@ internal class EditorState(
     fun select(id: String?) {
         selected = id
         view = null
-        notes.firstOrNull { it.id == id }?.let { player.pause(); player.seekTo((it.startSec * 1000).toLong()) }
+        notes.firstOrNull { it.id == id }?.let { player.pause(); player.seekTo((timeOf(it).first * 1000).toLong()) }
     }
 
     /** The previous or next edit from the playhead. */

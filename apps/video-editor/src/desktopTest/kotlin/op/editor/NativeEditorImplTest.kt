@@ -33,11 +33,17 @@ class NativeEditorImplTest {
     private val json = headersOf(HttpHeaders.ContentType, "application/json")
     private val mutations = mutableListOf<String>()
 
-    private val media = """{"id":"m1","kind":"video","mimeType":"video/mp4","av":{"durationSec":30,"width":1080,"height":1920}}"""
+    private val media = """{"id":"m1","kind":"video","mimeType":"video/mp4","av":{"durationSec":30,"width":1080,"height":1920,
+        "storyboard":{"url":"/media/m1/storyboard.jpg","intervalSec":2,"count":15,"cols":5,"rows":3,"tileW":160,"tileH":90}},
+        "waveform":{"bucketSec":0.5,"peaks":[0.1,0.8,0.4]}}"""
+    /** The older cut, of version 1. */
+    private val older = """{"id":"m0","kind":"video","mimeType":"video/mp4","av":{"durationSec":28}}"""
+    /** The agent's edit data of version 2: stored as a string on some servers. */
+    private val edit = """"{\"scenes\":[{\"start\":0,\"end\":4.5,\"label\":\"Вступление\"},{\"start\":4.5,\"end\":30,\"label\":\"Город\"}],\"subtitles\":[{\"start\":1,\"end\":3,\"text\":\"Привет\"}]}""""
     private val variant = """{"id":"var1","publicationId":"pub1","publication":{"id":"pub1","name":"Весенний ролик","projectId":"p1"},
         "status":"pending_review","media":[$media],
-        "revisions":[{"id":"r1","variantId":"var1","number":1,"authorType":"agent","media":[$media]},
-                     {"id":"r2","variantId":"var1","number":2,"authorType":"agent","media":[$media]}]}"""
+        "revisions":[{"id":"r1","variantId":"var1","number":1,"authorType":"agent","media":[$older]},
+                     {"id":"r2","variantId":"var1","number":2,"authorType":"agent","video":$edit,"media":[$media]}]}"""
     private var notes = mutableListOf(
         """{"id":"n1","variantId":"var1","mediaId":"m1","kind":"comment","startSec":3.5,"endSec":6,"text":"Убрать логотип","props":{"x":40,"y":50,"w":20,"h":10},"status":"open"}""",
     )
@@ -151,5 +157,64 @@ class NativeEditorImplTest {
         e.playerReport(13.0, 30.0, true, null)
         until(seen, "the player's report") { it.positionSec == 13.0 && it.playing }
         assertNotNull(e.shareLink().takeIf { "note=n1" in it || "n1" in it }, e.shareLink())
+    }
+
+    @Test
+    fun theTimelineHasTheSitesTracksAndEditsOfOtherCutsAsGhosts() {
+        notes += """{"id":"n3","variantId":"var1","revisionId":"r1","mediaId":"m0","kind":"text","startSec":2,"text":"Заголовок","status":"open"}"""
+        notes += """{"id":"n4","variantId":"var1","revisionId":"r2","mediaId":"m1","kind":"audio","startSec":20,"assetMediaId":"a1",
+            "asset":{"id":"a1","name":"music.mp3","kind":"audio","mimeType":"audio/mpeg","url":"/media/a1.mp3","av":{"durationSec":4}},"status":"open"}"""
+        notes += """{"id":"n5","variantId":"var1","revisionId":"r1","mediaId":"m0","kind":"chunk","startSec":8,"endSec":9,"status":"done",
+            "resolvedRevisionId":"r2","newStartSec":10,"newEndSec":12,"reply":"Готово"}"""
+        editor { _, seen ->
+            val s = until(seen, "the loaded variant") { it.videoUrl != null && it.notes.size == 4 }
+            assertEquals(listOf("n3", "n1", "n5", "n4"), s.notes.map { it.id }, "in the order of time on this cut")
+            // An edit of the older cut: on the timeline, faded and not to be changed; still counted as open.
+            val ghost = s.notes.first { it.id == "n3" }
+            assertTrue(ghost.ghost)
+            assertEquals(false, ghost.canChange)
+            assertEquals(false, ghost.canDelete)
+            assertEquals(0xFF0EA5E9L, ghost.kindArgb)
+            assertTrue(ghost.drawEndSec.isNaN(), "a moment")
+            assertEquals(3, s.openCount, "«Отправить» counts the open edits as before")
+            // Settled by the agent in this revision: where it moved to, not a ghost.
+            val moved = s.notes.first { it.id == "n5" }
+            assertEquals(false, moved.ghost)
+            assertEquals(10.0, moved.startSec)
+            assertEquals(12.0, moved.endSec)
+            assertEquals(12.0, moved.drawEndSec)
+            assertEquals("00:10–00:12", moved.span)
+            assertEquals(0xFFEC4899L, moved.kindArgb)
+            // A sound without an end lasts as long as its file.
+            val sound = s.notes.first { it.id == "n4" }
+            assertEquals(false, sound.ghost)
+            assertTrue(sound.endSec.isNaN())
+            assertEquals(24.0, sound.drawEndSec)
+            assertEquals(0xFFF97316L, sound.kindArgb)
+            assertEquals("/media/a1.mp3", sound.assetUrl)
+            assertEquals("music.mp3", sound.assetName)
+            assertEquals(0xFF8B5CF6L, s.notes.first { it.id == "n1" }.kindArgb)
+            // The tracks.
+            assertEquals(listOf(NativeSpan(0.0, 4.5, "Вступление"), NativeSpan(4.5, 30.0, "Город")), s.scenes)
+            assertEquals(listOf(NativeSpan(1.0, 3.0, "Привет")), s.subtitles)
+            assertEquals(NativeStoryboard("/media/m1/storyboard.jpg", 2.0, 15, 5, 3, 160, 90), s.storyboard)
+            assertEquals(listOf(0.1f, 0.8f, 0.4f), s.waveformPeaks.toList())
+            assertEquals(0.5, s.waveformBucketSec)
+            val arrays = seen.map { it.waveformPeaks }.filter { it.isNotEmpty() }
+            assertTrue(arrays.all { it === arrays.first() }, "one array per waveform, so equal snapshots stay equal")
+        }
+    }
+
+    @Test
+    fun anOlderVersionShowsItsOwnEditsAndTheNewerOnesAsGhosts() {
+        notes += """{"id":"n3","variantId":"var1","revisionId":"r1","mediaId":"m0","kind":"text","startSec":2,"text":"Заголовок","status":"open"}"""
+        editor { e, seen ->
+            until(seen, "the loaded variant") { it.notes.size == 2 }
+            e.showVersion(1)
+            val s = until(seen, "version 1") { it.versionLabel == "Версия 1" && it.notes.size == 2 }
+            assertEquals(false, s.notes.first { it.id == "n3" }.ghost)
+            assertTrue(s.notes.first { it.id == "n1" }.ghost)
+            assertTrue(s.scenes.isEmpty() && s.subtitles.isEmpty() && s.storyboard == null, "version 1 has no edit data nor frames")
+        }
     }
 }

@@ -6,6 +6,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.toArgb
+import io.ktor.client.request.get
+import io.ktor.client.statement.readRawBytes
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +24,7 @@ import op.i18n.tr
 import op.media.PlayerEngine
 import op.ui.kit.whenText
 import openpost.data.Chunk
+import openpost.data.Waveform
 import openpost.data.chunks
 
 /**
@@ -186,9 +190,27 @@ internal class NativeEditorImpl(private val e: VideoEditorInstance) : NativeEdit
         s.draft = s.draft?.copy(end = null)
     }
 
-    override fun attachFile(name: String, mimeType: String, bytes: ByteArray) {
-        if (bytes.size > MAX_FILE_BYTES) s.toasts.show(tr("Файл слишком большой"), name, "danger")
-        else s.attach(name, mimeType, bytes)
+    override fun attachFile(name: String, mimeType: String, bytes: ByteArray) = attachFile(name, mimeType, bytes.size.toLong()) { bytes }
+
+    /** A picked file of [size] bytes: too big — said so, without reading it; else read by [bytes] and uploaded. */
+    internal fun attachFile(name: String, mimeType: String, size: Long, bytes: () -> ByteArray) {
+        if (size > MAX_FILE_BYTES) s.toasts.show(tr("Файл слишком большой"), name, "danger")
+        else s.attach(name, mimeType, bytes())
+    }
+
+    /** Where the screen's own work runs: it ends with [stop]. */
+    internal val work: CoroutineScope get() = scope
+
+    /**
+     * The bytes of a picture of the server — a storyboard sprite, an edit's file — by its path, through the client
+     * that adds the connection's token; null when it can't be had.
+     */
+    internal suspend fun picture(url: String): ByteArray? {
+        val c = s.conn ?: return null
+        return runCatching {
+            val answer = s.client.pictureHttp.get(s.client.absolute(c, url))
+            if (answer.status.isSuccess()) answer.readRawBytes() else null
+        }.getOrNull()
     }
 
     override fun save() = s.save()
@@ -222,11 +244,24 @@ internal class NativeEditorImpl(private val e: VideoEditorInstance) : NativeEdit
 
     // ── the snapshot ──
 
+    /**
+     * The peaks as one array per waveform: the snapshot is a data class, and an array is equal only to itself —
+     * a new one on every build would make every snapshot new.
+     */
+    private var peaks: Pair<Waveform?, FloatArray> = null to FloatArray(0)
+
+    private fun peaksOf(w: Waveform?): FloatArray {
+        if (peaks.first !== w) peaks = w to (w?.peaks?.toFloatArray() ?: FloatArray(0))
+        return peaks.second
+    }
+
     internal fun build(): NativeEditorSnapshot {
         val variant = s.variant
         val revision = s.revision
         val av = s.media?.av
         val latestNumber = variant?.revisions?.maxOfOrNull { it.number }
+        val edit = s.edit
+        val waveform = s.media?.waveform
         return NativeEditorSnapshot(
             title = variant?.publication?.name ?: "",
             versionLabel = revision?.let { tr("Версия {0}", it.number) },
@@ -248,18 +283,20 @@ internal class NativeEditorImpl(private val e: VideoEditorInstance) : NativeEdit
             canSend = s.open.isNotEmpty() && variant?.status == "pending_review",
             rangeStarted = s.rangeFrom != null,
             rangeFromSec = s.rangeFrom ?: Double.NaN,
-            notes = s.shown.map { n ->
+            notes = s.timeline.map { n ->
                 val a = n.area()
+                val (start, end) = s.timeOf(n)
+                val ghost = s.ghost(n)
                 NativeNote(
                     id = n.id,
-                    startSec = n.startSec,
-                    endSec = n.endSec ?: Double.NaN,
+                    startSec = start,
+                    endSec = end ?: Double.NaN,
                     kind = n.kind,
                     kindName = kindName(n.kind),
                     status = n.status,
                     statusName = statusName(n.status),
                     argb = noteColor(n.status).toArgb().toLong() and 0xFFFFFFFFL,
-                    span = span(n),
+                    span = span(start, end),
                     title = listOfNotNull(n.chunk?.name?.takeIf { it.isNotBlank() }, n.text?.takeIf { it.isNotBlank() }).joinToString(": ").ifEmpty { kindName(n.kind) },
                     reply = n.reply,
                     thread = n.thread.map { m -> NativeMessage(if (m.actorType == "agent") tr("Агент") else tr("Человек"), whenText(m.at), m.text) },
@@ -268,12 +305,24 @@ internal class NativeEditorImpl(private val e: VideoEditorInstance) : NativeEdit
                     y = a?.y?.toDouble() ?: 0.0,
                     w = a?.w?.toDouble() ?: 0.0,
                     h = a?.h?.toDouble() ?: 0.0,
-                    canChange = s.editable && n.status == "open",
+                    canChange = s.editable && n.status == "open" && !ghost,
                     canResolve = s.editable,
                     // The server keeps an edit that already has an answer: it is history.
-                    canDelete = s.editable && n.reply == null && n.thread.isEmpty(),
+                    canDelete = s.editable && !ghost && n.reply == null && n.thread.isEmpty(),
+                    kindArgb = kindArgb(n.kind),
+                    ghost = ghost,
+                    drawEndSec = s.drawEnd(n) ?: Double.NaN,
+                    assetUrl = n.asset?.url?.takeIf { it.isNotBlank() },
+                    assetName = n.asset?.name?.takeIf { it.isNotBlank() },
                 )
             },
+            storyboard = s.media?.av?.storyboard?.takeIf { it.count > 0 && it.url.isNotBlank() }?.let { b ->
+                NativeStoryboard(b.url, b.intervalSec, b.count, b.cols, b.rows, b.tileW, b.tileH)
+            },
+            scenes = edit.scenes.map { NativeSpan(it.start, it.end, it.text) },
+            subtitles = edit.subtitles.map { NativeSpan(it.start, it.end, it.text) },
+            waveformPeaks = peaksOf(waveform),
+            waveformBucketSec = waveform?.bucketSec ?: 0.0,
             openCount = s.open.size,
             draft = s.draft?.let { d ->
                 NativeDraft(
