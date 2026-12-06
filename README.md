@@ -1,6 +1,11 @@
 # OpenPost — приложение на Superizer
 
-Локальный репозиторий, никуда не пушится. Android и wasm. Что сделано и чем проверено — `PROGRESS.md`.
+Android и wasm. Что нужно рядом:
+
+- Superizer с навигацией OpenPost — ветка `openpost-nav-on-0.12.0` в https://github.com/adminization/superizer,
+  склонировать и положить ссылкой `superizer` в корень (`ln -s ../superizer superizer`);
+- сервер — ветка `mobile-app` в https://github.com/AiTeamBoard/openpost-staging.
+ Что сделано и чем проверено — `PROGRESS.md`.
 
 ```
 composeApp/       оболочка: регистрация приложений, подключения (OpSession), точки входа
@@ -11,13 +16,13 @@ apps/openpost/    основное приложение
 apps/video-editor/   правки по видео
 apps/photo-editor/   метки на картинке
 e2e/              проходы в браузере (Playwright) и на эмуляторе (adb)
-superizer  ->     /prj/superizer-openpost (ссылка, не в git)
+superizer  ->     checkout Superizer, ветка openpost-nav-on-0.12.0 (ссылка, не в git)
 ```
 
 ## Сервер (локальный, тестовые данные)
 
 ```bash
-cd /prj/layers-fw/openpost          # ветка mobile-app
+cd openpost-staging                 # ветка mobile-app
 devtools/mobile-dev/run.sh          # пересоздать данные и запустить оба сервера (~2 мин)
 devtools/mobile-dev/run.sh stop
 ```
