@@ -77,9 +77,6 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: ./.github/actions/ios-prepare
-        if: steps.gate.outputs.ready == 'true'
-
       # Signed by hand, as Touch VN and Unitool are. Automatic signing on a clean runner would have to mint a
       # development certificate every run, and the API key is an App Manager's. So the App Store
       # profile is a secret like the certificate; ios-ci-signing.py checks the two against each other
@@ -97,7 +94,7 @@ jobs:
           KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
           KEYCHAIN_PASSWORD=$(uuidgen)
           security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
-          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security set-keychain-settings -lut 7200 "$KEYCHAIN"
           security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
           printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
           security import "$RUNNER_TEMP/dist.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
@@ -143,6 +140,12 @@ jobs:
           else
             echo "No encryption documentation key; Info.plist answers NO"
           fi
+
+      # Kotlin last before the archive: the certificate, the profile and ExportOptions.plist are checked
+      # above in a minute, not after twenty minutes of compiling (run 47600430766 lost those to a missing
+      # ExportOptions.plist).
+      - uses: ./.github/actions/ios-prepare
+        if: steps.gate.outputs.ready == 'true'
 
       # The build number is the run number, so every upload is a new build.
       - name: Archive
