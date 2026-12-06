@@ -79,6 +79,9 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
     private lazy var transport = TransportView(editor: editor)
     private let clock = UILabel()
     private let timeline = TimelineView()
+    private var timelineHeight: NSLayoutConstraint!
+    /// The sound's peaks last copied into the timeline (copied again only when the editor gives another array).
+    private var wavePeaks: KotlinFloatArray?
     private let bottom = UIStackView()
     private lazy var tools = ToolsView(editor: editor)
     private lazy var selectedTools = SelectedToolsView(editor: editor)
@@ -178,6 +181,9 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
         super.viewDidLayoutSubviews()
         let w = view.safeAreaLayoutGuide.layoutFrame.width
         let nowWide = w >= 840
+        // The tracks take at most about a quarter of the screen's height; taller ones scroll inside.
+        let h = view.safeAreaLayoutGuide.layoutFrame.height
+        if h > 0 { timeline.maxHeight = min(220, max(110, (h * 0.27).rounded())) }
         if nowWide != wide {
             wide = nowWide
             if let snapshot { apply(snapshot) }
@@ -242,9 +248,14 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
         clock.text = "00:00 / 00:00"
         mark(clock, "time")
 
-        let timelineHeight = timeline.heightAnchor.constraint(equalToConstant: TimelineView.height)
+        timelineHeight = timeline.heightAnchor.constraint(equalToConstant: timeline.preferredHeight)
         timelineHeight.priority = .defaultHigh
         timelineHeight.isActive = true
+        timeline.onHeight = { [weak self] in
+            guard let self, let c = self.timelineHeight else { return }
+            let h = self.timeline.preferredHeight
+            if c.constant != h { c.constant = h }
+        }
         timeline.setContentCompressionResistancePriority(UILayoutPriority(100), for: .vertical)
 
         bottom.axis = .vertical
@@ -345,6 +356,14 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
         timeline.onSeek = { [weak self] sec in self?.editor.seek(sec: sec) }
         timeline.onDragStart = { [weak self] in self?.player.pause() }
         timeline.onRetime = { [weak self] id, start, end in self?.editor.retime(id: id, startSec: start, endSec: end) }
+        timeline.loader = { [weak self] url, done in
+            guard let self else { return }
+            NativeEditorRegistry.shared.loadImage(editor: self.editor, url: url, onLoaded: { (image: UIImage?) in done(image) })
+        }
+        timeline.names = [
+            .frames: editor.tr("Кадры"), .scenes: editor.tr("Сцены"), .subtitles: editor.tr("Субтитры"),
+            .wave: editor.tr("Звук"), .notes: editor.tr("Правки"),
+        ]
 
         tools.onRange = { [weak self] in self?.editor.markRange() }
         hint.button.addAction(UIAction { [weak self] _ in
@@ -386,7 +405,27 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
         transport.undo.isEnabled = s.canUndo && !s.busy
 
         // Timeline.
-        timeline.items = s.notes.map { TimelineView.Item(id: $0.id, start: $0.startSec, end: $0.endSec, color: UIColor(argb: $0.argb)) }
+        timeline.items = s.notes.map {
+            TimelineView.Item(id: $0.id, start: $0.startSec, end: $0.endSec, drawEnd: $0.drawEndSec, kind: $0.kind,
+                              kindColor: UIColor(argb: $0.kindArgb), statusColor: UIColor(argb: $0.argb), status: $0.status,
+                              ghost: $0.ghost, title: $0.title, assetUrl: $0.assetUrl)
+        }
+        timeline.draft = s.draft.map {
+            TimelineView.Item(id: "\u{0}draft", start: $0.startSec, end: $0.endSec, drawEnd: $0.endSec, kind: $0.kind,
+                              kindColor: kindColor($0.kind), statusColor: .white, status: "draft", ghost: false,
+                              title: $0.text.isEmpty ? editor.tr("Правка") : $0.text, assetUrl: nil)
+        }
+        timeline.board = s.storyboard.map {
+            TimelineView.Board(url: $0.url, interval: $0.intervalSec, count: Int($0.count), cols: Int($0.cols), rows: Int($0.rows),
+                               tileW: Int($0.tileW), tileH: Int($0.tileH))
+        }
+        timeline.scenes = s.scenes.map { TimelineView.Span(start: $0.startSec, end: $0.endSec, text: $0.text) }
+        timeline.subtitles = s.subtitles.map { TimelineView.Span(start: $0.startSec, end: $0.endSec, text: $0.text) }
+        if s.waveformPeaks !== wavePeaks {
+            wavePeaks = s.waveformPeaks
+            let a = s.waveformPeaks
+            timeline.setWave((0..<Int(a.size)).map { a.get(index: Int32($0)) }, bucketSec: s.waveformBucketSec)
+        }
         timeline.selectedId = s.selectedId
         timeline.editable = s.editable
         timeline.moving = s.view == "move" || s.view == "range"
@@ -662,14 +701,9 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
             }
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let bytes = KotlinByteArray(size: Int32(data.count))
-            data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-                for i in 0..<raw.count { bytes.set(index: Int32(i), value: Int8(bitPattern: raw[i])) }
-            }
-            DispatchQueue.main.async {
-                self?.editor.attachFile(name: name, mimeType: mimeType, bytes: bytes)
-            }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            NativeEditorRegistry.shared.attachFile(editor: self.editor, name: name, mimeType: mimeType, data: data)
         }
     }
 }
