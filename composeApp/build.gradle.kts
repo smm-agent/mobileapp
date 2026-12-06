@@ -20,6 +20,8 @@ kotlin {
             // What `import ComposeApp` of iosApp links.
             baseName = "ComposeApp"
             isStatic = true
+            // The video editor's native screen API (NativeEditor, NativeEditorRegistry) is for Swift to see.
+            export(project(":apps:video-editor"))
         }
     }
     @OptIn(ExperimentalWasmDsl::class)
@@ -50,6 +52,8 @@ kotlin {
             implementation(libs.compose.foundation)
             implementation(libs.androidx.fragment)
         }
+        // api: a framework exports only what it depends on as api.
+        iosMain.dependencies { api(project(":apps:video-editor")) }
         wasmJsMain.dependencies { implementation(libs.kotlinx.browser) }
         val desktopTest by getting
         desktopTest.dependencies {

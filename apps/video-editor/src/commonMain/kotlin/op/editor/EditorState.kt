@@ -13,6 +13,7 @@ import kotlinx.serialization.json.doubleOrNull
 import op.Toasts
 import op.i18n.tr
 import op.media.PlayerController
+import openpost.contract.OpLinks
 import openpost.contract.VideoEditorConfig
 import openpost.data.Media
 import openpost.data.OpClient
@@ -28,6 +29,7 @@ import openpost.data.deleteVideoNote
 import openpost.data.live
 import openpost.data.requestChanges
 import openpost.data.updateVideoNote
+import openpost.data.uploadMedia
 import openpost.data.variantForEditing
 import openpost.data.vars
 import openpost.data.videoNotes
@@ -54,7 +56,21 @@ internal data class Draft(
     val assetName: String? = null,
     /** Set when an existing edit is being changed. */
     val id: String? = null,
-)
+) {
+    /** Everything it needs is there: words, a chunk or a file, by its kind. */
+    val ready: Boolean
+        get() = when (kind) {
+            "chunk" -> chunkId != null
+            "image", "audio" -> assetMediaId != null || id != null
+            else -> text.isNotBlank()
+        }
+
+    val placeholder: String
+        get() = when (kind) { "text" -> tr("Какой текст показать"); "chunk" -> tr("Что с ним сделать"); else -> tr("Что переделать") }
+}
+
+/** The most a picked file may weigh: it is read whole into memory. */
+internal const val MAX_FILE_BYTES: Long = 20L * 1024 * 1024
 
 /**
  * Everything the editor knows and does. The view (`view`, the chosen edit, the moment) is part of it, so the
@@ -157,6 +173,19 @@ internal class EditorState(
         if (refreshed) return
         refreshed = true
         scope.launch { client.mediaUrl(c, m.id).onSuccess { url = it } }
+    }
+
+    /** The forwardable link of what is on screen. */
+    fun link(): String = OpLinks.edits(config.copy(conn = conn ?: config.conn, v = version, t = now.toInt(), note = selected, view = view))
+
+    /** A picked file for an «image» or «audio» edit: uploaded, then named in the draft. */
+    fun attach(name: String, mimeType: String, bytes: ByteArray) {
+        val c = conn ?: return
+        scope.launch {
+            client.uploadMedia(c, config.project, name, mimeType, bytes)
+                .onSuccess { draft = draft?.copy(assetMediaId = it.id, assetName = it.name) }
+                .onFailure { toasts.error(it) }
+        }
     }
 
     fun showVersion(number: Int?) {

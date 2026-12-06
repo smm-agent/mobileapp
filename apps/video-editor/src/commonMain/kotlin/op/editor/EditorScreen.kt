@@ -84,17 +84,14 @@ import op.media.FrameMark
 import op.media.VideoSurface
 import op.media.rememberFilePicker
 import op.theme.Type
-import kotlinx.coroutines.launch
 import op.ui.kit.Chip
 import op.ui.kit.Dialog
 import op.ui.kit.OpSurface
 import op.ui.kit.compact
 import op.ui.kit.tap
 import op.ui.kit.whenText
-import openpost.contract.OpLinks
 import openpost.data.VideoNote
 import openpost.data.chunks
-import openpost.data.uploadMedia
 
 private val Ink = Color(0xFF0B0B0D)
 private val Sheet = Color(0xFF17171B)
@@ -105,9 +102,9 @@ internal fun time(sec: Double): String {
     return "${(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}"
 }
 
-private fun span(n: VideoNote): String = time(n.startSec) + (n.endSec?.let { "–" + time(it) } ?: "")
+internal fun span(n: VideoNote): String = time(n.startSec) + (n.endSec?.let { "–" + time(it) } ?: "")
 
-private fun kindName(k: String): String = when (k) {
+internal fun kindName(k: String): String = when (k) {
     "comment" -> tr("Комментарий")
     "text" -> tr("Текст")
     "image" -> tr("Картинка")
@@ -116,7 +113,7 @@ private fun kindName(k: String): String = when (k) {
     else -> k
 }
 
-private fun statusName(s: String): String = when (s) {
+internal fun statusName(s: String): String = when (s) {
     "done" -> tr("Решена")
     "declined" -> tr("Отклонена агентом")
     else -> tr("Открыта")
@@ -197,8 +194,7 @@ private fun Header(e: VideoEditorInstance, s: EditorState) {
             }
         }
         Key(Lucide.Link, tr("Ссылка"), "link") {
-            val link = OpLinks.edits(s.config.copy(conn = s.conn ?: s.config.conn, v = s.version, t = s.now.toInt(), note = s.selected, view = s.view))
-            clipboard.setText(AnnotatedString(link))
+            clipboard.setText(AnnotatedString(s.link()))
             s.toasts.show(tr("Ссылка скопирована"))
         }
     }
@@ -344,14 +340,7 @@ private fun DraftSheet(s: EditorState) {
     val d = s.draft ?: return
     val chunks = remember { mutableStateOf<kotlin.collections.List<openpost.data.Chunk>>(emptyList()) }
     LaunchedEffect(d.kind) { if (d.kind == "chunk") s.conn?.let { c -> s.client.chunks(c, s.config.project).onSuccess { list -> chunks.value = list.filter { it.isActive } } } }
-    val pick = rememberFilePicker(20L * 1024 * 1024, { s.toasts.show(tr("Файл слишком большой"), it, "danger") }) { file ->
-        val c = s.conn ?: return@rememberFilePicker
-        s.scope.launch {
-            s.client.uploadMedia(c, s.config.project, file.name, file.mimeType, file.bytes)
-                .onSuccess { s.draft = s.draft?.copy(assetMediaId = it.id, assetName = it.name) }
-                .onFailure { s.toasts.error(it) }
-        }
-    }
+    val pick = rememberFilePicker(MAX_FILE_BYTES, { s.toasts.show(tr("Файл слишком большой"), it, "danger") }) { file -> s.attach(file.name, file.mimeType, file.bytes) }
     Column(Modifier.fillMaxWidth().background(Sheet).padding(12.dp).mark("editor:draft"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("comment", "text", "image", "audio", "chunk").forEach { k -> Chip(kindName(k), d.kind == k, { s.draft = d.copy(kind = k) }, Modifier.mark("editor:kind-$k")) }
@@ -362,7 +351,7 @@ private fun DraftSheet(s: EditorState) {
         if (d.kind == "image" || d.kind == "audio") Button(d.assetName ?: tr("Выбрать файл"), onClick = pick, variant = ButtonVariant.Outline, size = ButtonSize.Sm, modifier = Modifier.mark("editor:asset"))
         Input(
             d.text, { s.draft = s.draft?.copy(text = it) }, Modifier.fillMaxWidth().mark("editor:text"),
-            placeholder = when (d.kind) { "text" -> tr("Какой текст показать"); "chunk" -> tr("Что с ним сделать"); else -> tr("Что переделать") },
+            placeholder = d.placeholder,
             singleLine = false, minLines = 2,
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -371,14 +360,9 @@ private fun DraftSheet(s: EditorState) {
             if (d.end != null) Chip(tr("Только момент"), false, { s.draft = d.copy(end = null) })
             Chip(if (d.area == null) tr("Область") else tr("Область ✓"), d.area != null, { s.view = "area" }, Modifier.mark("editor:area"))
         }
-        val ready = when (d.kind) {
-            "chunk" -> d.chunkId != null
-            "image", "audio" -> d.assetMediaId != null || d.id != null
-            else -> d.text.isNotBlank()
-        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(tr("Отмена"), onClick = { s.cancelDraft() }, variant = ButtonVariant.Ghost, modifier = Modifier.mark("editor:cancel"))
-            Button(if (d.id == null) tr("Добавить") else tr("Сохранить"), onClick = { s.save() }, enabled = ready && !s.busy, modifier = Modifier.weight(1f).mark("editor:save"))
+            Button(if (d.id == null) tr("Добавить") else tr("Сохранить"), onClick = { s.save() }, enabled = d.ready && !s.busy, modifier = Modifier.weight(1f).mark("editor:save"))
         }
     }
 }
