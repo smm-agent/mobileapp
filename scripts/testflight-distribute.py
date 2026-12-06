@@ -10,7 +10,8 @@ Waits for App Store Connect to process an upload, then gives the build to a Test
 The testflight lane of ios.yml uploads, and an upload alone reaches nobody: Apple processes it for
 minutes first, and only a processed build can be put in a group. This waits — on a Linux runner,
 where waiting costs a tenth of what it costs on the Mac — adds the build to the group, and says
-what still stands between it and the testers. Export compliance it answers itself, by repeating
+what still stands between it and the testers. TESTFLIGHT.txt it writes into the build as
+«What to Test» (write_notes). Export compliance it answers itself, by repeating
 the answer the owner gave once in App Store Connect (see answer_export_compliance).
 
 With --compliance-code it prints the key of approved encryption documentation instead, for the
@@ -30,6 +31,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+import testflight_notes
 
 API = "https://api.appstoreconnect.apple.com/v1"
 WAIT_SECONDS = 45 * 60
@@ -228,6 +231,39 @@ def compliance_code(asc, app_id):
     return newest["attributes"]["codeValue"]
 
 
+def write_notes(asc, app, build, build_number):
+    """
+    TESTFLIGHT.txt becomes the build's «What to Test». The text is Russian; it goes under ru and under
+    the app's primary language too, which is what testers whose phone speaks something else see.
+    Apple may already have made an empty localization for the build, so an existing one is updated.
+    """
+    notes = testflight_notes.text()
+    if not notes:
+        print("::warning::TESTFLIGHT.txt is empty; the build goes out without «What to Test»", flush=True)
+        return
+    existing = {loc["attributes"]["locale"]: loc for loc in
+                asc.call("GET", f"/builds/{build['id']}/betaBuildLocalizations", {"limit": "50"})["data"]}
+    locales = ["ru"] + [l for l in [app["attributes"].get("primaryLocale")] if l and l != "ru"]
+    written = []
+    for locale in locales:
+        try:
+            if locale in existing:
+                asc.call("PATCH", f"/betaBuildLocalizations/{existing[locale]['id']}", body={"data": {
+                    "type": "betaBuildLocalizations", "id": existing[locale]["id"],
+                    "attributes": {"whatsNew": notes}}})
+            else:
+                asc.call("POST", "/betaBuildLocalizations", body={"data": {
+                    "type": "betaBuildLocalizations",
+                    "attributes": {"locale": locale, "whatsNew": notes},
+                    "relationships": {"build": {"data": {"type": "builds", "id": build["id"]}}}}})
+            written.append(locale)
+        except AscError as e:
+            print(f"::warning::«What to Test» ({locale}) for build {build_number} was not written: {e}",
+                  flush=True)
+    if written:
+        print(f"«What to Test» of build {build_number} ({', '.join(written)}):\n{notes}")
+
+
 def connect():
     """The upload's own key, from the secrets; the temporary .p8 is gone when the process is."""
     key = tempfile.NamedTemporaryFile("wb", suffix=".p8")
@@ -262,6 +298,8 @@ def main(build_number, group_name):
         except AscError as e:
             fail(f"could not add build {build_number} to «{group_name}»: {e}")
         print(f"build {build_number} is in «{group_name}»")
+
+    write_notes(asc, app, build, build_number)
 
     try:
         answer_export_compliance(asc, app["id"], build, build_number)

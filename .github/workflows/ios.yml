@@ -5,7 +5,11 @@
 #               or by the label `testflight` on a pull request into main. Runs only when the signing
 #               secrets are present; otherwise it says so and stops, green.
 #   distribute  waits for Apple to process the build and checks it reached the TestFlight group
-#               (README.md, iPhone).
+#               (README.md, iPhone), and writes TESTFLIGHT.txt in as the build's
+#               «What to Test».
+#
+# Before every upload TESTFLIGHT.txt is cleared and written anew, in Russian: what changed since the
+# previous TestFlight build. Without that the lane stops («Are the TestFlight notes new?»).
 #
 # Superizer is the submodule vendor/superizer (public, adminization/superizer); checkout brings it.
 name: ios
@@ -50,6 +54,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 0   # the notes check compares TESTFLIGHT.txt with the previous tip
 
       # Secrets cannot be read in a job-level `if`, so the check is a step with an output. Missing
       # secrets end the job green with a notice: this lane is opt-in, not a gate.
@@ -76,6 +81,22 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
+
+      # TESTFLIGHT.txt is the build's «What to Test», rewritten in Russian for every upload. A push or a
+      # pull request that did not touch it would show the testers the previous build's text, so it
+      # stops here, before twenty minutes of compiling. By hand (workflow_dispatch) it only warns.
+      - name: Are the TestFlight notes new?
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            push)         BASE="$BEFORE" ;;
+            pull_request) BASE=$(git rev-parse HEAD^1) ;;   # the merge commit's first parent: main
+            *)            BASE="" ;;
+          esac
+          python3 scripts/testflight_notes.py check "$BASE"
 
       # Signed by hand, as Touch VN and Unitool are. Automatic signing on a clean runner would have to mint a
       # development certificate every run, and the API key is an App Manager's. So the App Store
@@ -205,6 +226,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # Also writes TESTFLIGHT.txt into the build as its «What to Test» (ru and the app's own language).
       - name: Wait for Apple, then give the build to the testers
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

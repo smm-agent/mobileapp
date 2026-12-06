@@ -80,6 +80,13 @@ OPENPOST_MAC=user@mac python3 -I e2e/ios.py iphone      # или ipad; сним�
 
 **Для App Store этого Xcode мало**, если он старше 26: с 28.04.2026 Apple принимает только сборки с iOS 26 SDK.
 
+### TestFlight
+
+Push в `main` (или метка `testflight` на PR в `main`) собирает iOS-сборку и отправляет её в TestFlight
+(`.github/workflows/ios.yml`). **Перед каждой отправкой `TESTFLIGHT.txt` очищается и пишется заново, по-русски:**
+что изменилось с прошлой сборки. Этот текст попадает в TestFlight как «Что тестировать»; без нового текста CI
+сборку не отправит.
+
 ## Проверки
 
 ```bash
