@@ -15,12 +15,12 @@ pluginManagement {
 }
 
 /**
- * Superizer from its sources: the `superizer` link in this directory (git ignores it), or
- * `SUPERIZER_DIR`. Build files name Maven coordinates (`cx.m42.superizer:core`), so with
+ * Superizer from its sources: `SUPERIZER_DIR`, the `superizer` link in this directory (git ignores it),
+ * or the `vendor/superizer` submodule (`git clone --recursive`). Build files name Maven coordinates (`cx.m42.superizer:core`), so with
  * `SUPERIZER_FROM_MAVEN=1` the same text resolves from mavenLocal instead — once 0.12.0 is published.
  */
 val superizerFromMaven = System.getenv("SUPERIZER_FROM_MAVEN") == "1"
-val superizerDir = listOfNotNull(System.getenv("SUPERIZER_DIR")?.let { file(it) }, file("superizer"))
+val superizerDir = listOfNotNull(System.getenv("SUPERIZER_DIR")?.let { file(it) }, file("superizer"), file("vendor/superizer"))
     .firstOrNull { it.resolve("settings.gradle.kts").exists() }
 if (!superizerFromMaven && superizerDir != null) includeBuild(superizerDir)
 

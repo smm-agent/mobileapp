@@ -1,11 +1,16 @@
 # OpenPost — приложение на Superizer
 
-Android и wasm. Что нужно рядом:
+Android и wasm. Superizer с навигацией OpenPost подключён подмодулем `vendor/superizer`
+(ветка `openpost-nav-on-0.12.0` в https://github.com/adminization/superizer), поэтому клонировать так:
 
-- Superizer с навигацией OpenPost — ветка `openpost-nav-on-0.12.0` в https://github.com/adminization/superizer,
-  склонировать и положить ссылкой `superizer` в корень (`ln -s ../superizer superizer`);
-- сервер — ветка `mobile-app` в https://github.com/AiTeamBoard/openpost-staging.
- Что сделано и чем проверено — `PROGRESS.md`.
+```bash
+git clone --recursive https://github.com/smm-agent/mobileapp.git
+```
+
+Другой checkout Superizer можно подставить ссылкой `superizer` в корне или переменной `SUPERIZER_DIR`.
+
+Сервер для приложения (ветка `mobile-app` репозитория openpost) пока не опубликован.
+Что сделано и чем проверено — `PROGRESS.md`.
 
 ```
 composeApp/       оболочка: регистрация приложений, подключения (OpSession), точки входа
@@ -16,7 +21,7 @@ apps/openpost/    основное приложение
 apps/video-editor/   правки по видео
 apps/photo-editor/   метки на картинке
 e2e/              проходы в браузере (Playwright) и на эмуляторе (adb)
-superizer  ->     checkout Superizer, ветка openpost-nav-on-0.12.0 (ссылка, не в git)
+vendor/superizer  Superizer, подмодуль (ветка openpost-nav-on-0.12.0)
 ```
 
 ## Сервер (локальный, тестовые данные)

@@ -1,0 +1,4 @@
+[submodule "vendor/superizer"]
+	path = vendor/superizer
+	url = https://github.com/adminization/superizer.git
+	branch = openpost-nav-on-0.12.0
