@@ -1,0 +1,14 @@
+// The Apple Developer team that signs the app.
+TEAM_ID=ZK66E83UL5
+DEVELOPMENT_TEAM=$(TEAM_ID)
+// Owner's decision for TestFlight: the m42.cx namespace (the Android id stays app.openpost).
+BUNDLE_ID=cx.m42.openpost
+APP_NAME=OpenPost
+ASSETCATALOG_COMPILER_APPICON_NAME=AppIcon
+// Kotlin builds the simulator framework for Apple silicon only (no iosX64).
+EXCLUDED_ARCHS[sdk=iphonesimulator*]=x86_64
+// Compose Multiplatform 1.11 names a class of the iOS 26 SDK behind an availability check; with an older SDK
+// the linker has to be told to leave it undefined. Harmless with the iOS 26 SDK.
+OTHER_LDFLAGS=$(inherited) -Wl,-U,_OBJC_CLASS_$$_UIViewLayoutRegion
+CODE_SIGN_STYLE=Automatic
+#include? "Signing.xcconfig"

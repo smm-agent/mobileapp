@@ -11,6 +11,8 @@ plugins {
 kotlin {
     androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
     jvm("desktop")
+    iosArm64()
+    iosSimulatorArm64()
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs { browser() }
 
@@ -27,6 +29,7 @@ kotlin {
         desktopMain.kotlin.srcDir("src/jvmShared/kotlin")
         desktopMain.dependencies { implementation(libs.ktor.client.okhttp) }
         wasmJsMain.dependencies { implementation(libs.ktor.client.js) }
+        iosMain.dependencies { implementation(libs.ktor.client.darwin) }
         val desktopTest by getting
         desktopTest.dependencies {
             implementation(kotlin("test"))

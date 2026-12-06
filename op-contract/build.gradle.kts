@@ -13,6 +13,8 @@ kotlin {
     androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
     // JVM only for the tests of the modules above; no desktop app is built.
     jvm("desktop")
+    iosArm64()
+    iosSimulatorArm64()
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs { browser() }
 

@@ -74,7 +74,7 @@ fun ConnectScreen(r: Route.Connect) {
     val store = LocalStore.current
     val connections by store.session.connections.collectAsState()
     val password = r.step == "password"
-    var server by remember(r.server) { mutableStateOf(r.server ?: "http://localhost:17280") }
+    var server by remember(r.server) { mutableStateOf(r.server ?: if (store.debug) "http://localhost:17280" else "") }
     var code by remember(r.code) { mutableStateOf(r.code ?: "") }
     var email by remember { mutableStateOf("") }
     var secret by remember { mutableStateOf("") }
@@ -110,7 +110,7 @@ fun ConnectScreen(r: Route.Connect) {
         }
         Panel {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Field(tr("Сервер")) { Input(server, { server = it }, Modifier.fillMaxWidth().mark("connect:server")) }
+                Field(tr("Сервер")) { Input(server, { server = it }, Modifier.fillMaxWidth().mark("connect:server"), placeholder = "https://openpost.example.com") }
                 if (password) {
                     Field(tr("Почта")) { Input(email, { email = it }, Modifier.fillMaxWidth().mark("connect:email"), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)) }
                     Field(tr("Пароль")) { Input(secret, { secret = it }, Modifier.fillMaxWidth().mark("connect:password"), password = true) }

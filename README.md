@@ -14,6 +14,7 @@ git clone --recursive https://github.com/smm-agent/mobileapp.git
 
 ```
 composeApp/       оболочка: регистрация приложений, подключения (OpSession), точки входа
+iosApp/           Xcode-проект: SwiftUI-обёртка, Info.plist, XCUITest-проход
 op-contract/      id приложений, конфиги переходов и ссылки, интерфейс сессии
 op-data/          mobile API, GraphQL v2, живые обновления (SSE), модели, капча
 op-kit/           тема, компоненты, RU + EN, плеер, выбор файла, QR-сканер
@@ -62,6 +63,22 @@ adb reverse tcp:17280 tcp:17280 && adb reverse tcp:17281 tcp:17281   # localhost
 
 В браузере ссылка передаётся как `?link=<openpost://…, percent-encoded>`. `conn` — локальный id устройства; если он
 неизвестен, подключение находится по id проекта.
+
+## iOS
+
+Собирается только на Mac (Xcode; JDK 17; Android SDK с любой платформой — Gradle без него не настраивает проект).
+Bundle ID, имя и команда — `iosApp/Configuration/Config.xcconfig`; для симулятора команда не нужна.
+
+```bash
+xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -sdk iphonesimulator \
+  -destination 'generic/platform=iOS Simulator' build
+
+# проход по симулятору на удалённом Mac: серверы подняты и только что засеяны на этой машине,
+# скрипт сам копирует код, пробрасывает порты по SSH и проверяет результаты на сервере
+OPENPOST_MAC=user@mac python3 -I e2e/ios.py iphone      # или ipad; снимки → screens/ios/
+```
+
+**Для App Store этого Xcode мало**, если он старше 26: с 28.04.2026 Apple принимает только сборки с iOS 26 SDK.
 
 ## Проверки
 

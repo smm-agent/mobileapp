@@ -27,7 +27,12 @@ import openpost.data.openQuestions
  * What the screens share: the connections, each one's projects with their counters, and a [version] every
  * screen's load reads — a mutation, a live event or a pull to refresh bumps it and whatever is on screen reloads.
  */
-class OpStore(val client: OpClient, val scope: CoroutineScope) {
+class OpStore(
+    val client: OpClient,
+    val scope: CoroutineScope,
+    /** A debug build: the connect screen offers the local dev server. */
+    val debug: Boolean = false,
+) {
     val session get() = client.session
 
     /** conn → its projects, as last loaded. */

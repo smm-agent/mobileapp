@@ -63,7 +63,7 @@ internal class OpenPostInstance(
     /** The shell gives it; a host without one (a test) gets a client over an empty session. */
     val client: OpClient = runtime.service(OpClient.Key) ?: error("OpenPost needs the OpClient service of its shell")
 
-    val store = OpStore(client, runtime.scope)
+    val store = OpStore(client, runtime.scope, runtime.host.debug)
     val toasts = Toasts(runtime.scope)
 
     private val fallback: Route get() = store.firstProject()?.let { Route.Home(it.first, it.second) } ?: Route.Projects()

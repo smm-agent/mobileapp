@@ -15,6 +15,13 @@ kotlin {
     androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
     // JVM for the tests only: no desktop app is built.
     jvm("desktop")
+    listOf(iosArm64(), iosSimulatorArm64()).forEach {
+        it.binaries.framework {
+            // What `import ComposeApp` of iosApp links.
+            baseName = "ComposeApp"
+            isStatic = true
+        }
+    }
     @OptIn(ExperimentalWasmDsl::class)
     wasmJs {
         browser {

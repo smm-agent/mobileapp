@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.fragment.app.FragmentActivity
+import app.openpost.BuildConfig
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -65,7 +66,7 @@ class MainActivity : FragmentActivity() {
             AndroidSessionStore(app),
             "Android · " + Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL,
             "android",
-            debug = true,
+            debug = BuildConfig.DEBUG,
         ).also { host = it }
     }
 }

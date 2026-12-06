@@ -11,3 +11,6 @@ kotlin-js-store/
 # The Superizer checkout linked in for the composite build (settings.gradle.kts)
 /superizer
 __pycache__/
+# iOS: the signing of one release run, and what Xcode keeps for one person
+iosApp/Configuration/Signing.xcconfig
+xcuserdata/
