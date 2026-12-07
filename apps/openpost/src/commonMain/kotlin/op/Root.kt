@@ -14,7 +14,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.ui.unit.dp
 import coil3.ImageLoader
 import coil3.compose.LocalPlatformContext as CoilContext
@@ -59,7 +66,9 @@ internal fun OpRoot(instance: OpenPostInstance) {
     val safe = SafeArea(top = insets.calculateTopPadding(), bottom = insets.calculateBottomPadding())
 
     OpTheme(dark = Kit.colors.isDark) {
-        BoxWithConstraints(Modifier.fillMaxSize().background(Op.colors.canvas)) {
+        // iOS has no system back, and OpenPost draws the whole screen itself: a swipe from the left edge is its way back
+        // everywhere, as the arrow is where there is one. Android's own edge gesture comes first there anyway.
+        BoxWithConstraints(Modifier.fillMaxSize().background(Op.colors.canvas).edgeSwipeBack(app.canGoBack) { app.back() }) {
             val cls = when {
                 maxWidth < 600.dp -> WindowClass.Compact
                 maxWidth < 1000.dp -> WindowClass.Medium
@@ -82,6 +91,38 @@ internal fun OpRoot(instance: OpenPostInstance) {
                     else -> Shell { key(route.screen) { Screens(route) } }
                 }
                 Box(Modifier.fillMaxSize()) { Toaster() }
+            }
+        }
+    }
+}
+
+/**
+ * Back on a swipe from the left edge to the right: a touch that starts within the edge and goes right far enough.
+ * Taken before the screen's own scrolls see it, and only once it is plainly sideways, so a tap at the edge still taps.
+ */
+private fun Modifier.edgeSwipeBack(enabled: Boolean, onBack: () -> Unit): Modifier = if (!enabled) this else composed {
+    val back by rememberUpdatedState(onBack)
+    pointerInput(Unit) {
+        val edge = 24.dp.toPx()
+        val far = 72.dp.toPx()
+        val slop = viewConfiguration.touchSlop
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.position.x > edge) return@awaitEachGesture
+            var sideways = false
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                val dx = change.position.x - down.position.x
+                val dy = change.position.y - down.position.y
+                if (!change.pressed) {
+                    if (sideways && dx > far) back()
+                    break
+                }
+                if (!sideways) {
+                    if (abs(dy) > slop && abs(dy) > dx) break
+                    if (dx > slop) sideways = true
+                }
+                if (sideways) change.consume()
             }
         }
     }

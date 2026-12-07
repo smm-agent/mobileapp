@@ -249,3 +249,19 @@ fun Banner(text: String, tone: Tone, icon: ImageVector, modifier: Modifier = Mod
 fun Label(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier, style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Kit.colors.mutedForeground)
 }
+
+/**
+ * A post's text for a one- or two-line preview: the HTML a platform's text carries (Telegram's `<b>`, `<p>`, `<br>`)
+ * becomes plain text — tags dropped, lines and paragraphs kept as line breaks, the common entities decoded.
+ */
+fun plainText(html: String): String {
+    if ('<' !in html && '&' !in html) return html
+    return html
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</(p|div|li|h[1-6])\\s*>"), "\n")
+        .replace(Regex("<[^>]*>"), "")
+        .replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'")
+        .replace("&amp;", "&")
+        .replace(Regex("\n{3,}"), "\n\n")
+        .trim()
+}

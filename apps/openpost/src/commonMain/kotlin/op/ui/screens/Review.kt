@@ -67,6 +67,7 @@ import op.ui.parts.NetBadge
 import op.ui.parts.Screen
 import op.ui.parts.Thumb
 import op.ui.parts.Top
+import op.ui.parts.plainText
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import op.AppState
@@ -264,7 +265,7 @@ private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modif
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(v.content, Modifier.weight(1f), style = Type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Text(plainText(v.content), Modifier.weight(1f), style = Type.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
             Thumb(conn, v, Modifier.size(if (tall) 60.dp else 84.dp, if (tall) 84.dp else 64.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

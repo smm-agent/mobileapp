@@ -54,6 +54,7 @@ import op.ui.kit.whenText
 import op.ui.parts.NetBadge
 import op.ui.parts.Progress
 import op.ui.parts.Thumb
+import op.ui.parts.plainText
 import openpost.data.Task
 import openpost.data.Variant
 import openpost.data.calendar
@@ -174,7 +175,7 @@ private fun UpcomingRow(conn: String, v: Variant, onClick: () -> Unit) {
         NetBadge(net, 32.dp, Modifier.align(Alignment.Top))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("${net.title} · ${formatLabel(v.format)} · ${whenText(v.effectiveScheduledAt)}", style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(v.content, style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(plainText(v.content), style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (v.media.isNotEmpty()) Box { Thumb(conn, v, Modifier.size(width = 72.dp, height = 52.dp)) }
     }

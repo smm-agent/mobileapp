@@ -56,6 +56,7 @@ import op.ui.parts.Screen
 import op.ui.parts.Seg
 import op.ui.parts.StatusPill
 import op.ui.parts.Top
+import op.ui.parts.plainText
 import op.ui.parts.statusColor
 import openpost.data.Variant
 import openpost.data.calendar
@@ -183,7 +184,7 @@ private fun Board(r: Route.Content) {
                             NetBadge(v.network, 22.dp)
                             Text(v.publication?.name ?: "", Modifier.weight(1f), style = Type.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(v.content, style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(plainText(v.content), style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         v.errorReason?.takeIf { status == "failed" }?.let { Text(it, style = Type.caption, color = Kit.colors.destructive, maxLines = 2) }
                     }
                 }

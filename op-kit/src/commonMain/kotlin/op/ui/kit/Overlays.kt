@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,14 +107,28 @@ fun Dialog(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val phone = compact
+    val top = safeArea().top
     Modal(onDismiss) { t ->
         val shape = if (phone) RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp) else RoundedCornerShape(16.dp)
+        // A sheet follows a finger down from its handle and title, and goes away when pulled far enough.
+        var drag by remember { mutableStateOf(0f) }
+        val dismiss by rememberUpdatedState(onDismiss)
+        val pull = Modifier.pointerInput(Unit) {
+            detectVerticalDragGestures(
+                onDragEnd = { if (drag > 96.dp.toPx()) dismiss() else drag = 0f },
+                onDragCancel = { drag = 0f },
+            ) { change, dy ->
+                change.consume()
+                drag = (drag + dy).coerceAtLeast(0f)
+            }
+        }
         Column(
             Modifier
                 .align(if (phone) Alignment.BottomCenter else Alignment.Center)
-                .then(if (phone) Modifier.fillMaxWidth() else Modifier.padding(24.dp).width(width))
+                // Never taller than the window below the status bar: the title and its close stay in reach, the keyboard up or not.
+                .then(if (phone) Modifier.padding(top = top + 12.dp).fillMaxWidth() else Modifier.padding(24.dp).width(width))
                 .graphicsLayer {
-                    if (phone) translationY = (1f - t) * 80.dp.toPx() else {
+                    if (phone) translationY = (1f - t) * 80.dp.toPx() + drag else {
                         scaleX = 0.96f + 0.04f * t
                         scaleY = 0.96f + 0.04f * t
                     }
@@ -129,16 +145,19 @@ fun Dialog(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             CompositionLocalProvider(LocalContentColor provides Kit.colors.onPopover) {
-                if (phone) Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(Kit.shapes.full).background(Kit.colors.input))
-                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (icon != null) IconTile(icon, tone, 40.dp)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, variant = TextVariant.H4)
-                        if (description != null) Text(description, variant = TextVariant.Muted)
+                Column(if (phone) pull else Modifier, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    if (phone) Box(Modifier.align(Alignment.CenterHorizontally).size(36.dp, 4.dp).clip(Kit.shapes.full).background(Kit.colors.input))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        if (icon != null) IconTile(icon, tone, 40.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(title, variant = TextVariant.H4)
+                            if (description != null) Text(description, variant = TextVariant.Muted)
+                        }
+                        Icon(Lucide.X, tr("Закрыть"), Modifier.mark("dialog-close").tap(RoundedCornerShape(6.dp), onClick = onDismiss).padding(if (phone) 6.dp else 4.dp), size = if (phone) 18.dp else 16.dp, tint = Kit.colors.mutedForeground)
                     }
-                    if (!phone) Icon(Lucide.X, tr("Закрыть"), Modifier.tap(RoundedCornerShape(6.dp), onClick = onDismiss).padding(4.dp), size = 16.dp, tint = Kit.colors.mutedForeground)
                 }
-                if (content != null) Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+                // The content scrolls in what is left: the footer's buttons are never pushed off the screen.
+                if (content != null) Column(Modifier.weight(1f, fill = false).heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
                 footer?.invoke()
             }
         }
@@ -203,7 +222,7 @@ fun SideSheet(onDismiss: () -> Unit, title: String, description: String? = null,
         Column(
             Modifier
                 .align(if (phone) Alignment.BottomCenter else Alignment.CenterEnd)
-                .then(if (phone) Modifier.fillMaxWidth().heightIn(max = 640.dp) else Modifier.width(440.dp).fillMaxHeight())
+                .then(if (phone) Modifier.padding(top = safeArea().top + 12.dp).fillMaxWidth().heightIn(max = 640.dp) else Modifier.width(440.dp).fillMaxHeight())
                 .graphicsLayer { if (phone) translationY = (1f - t) * 120.dp.toPx() else translationX = (1f - t) * 120.dp.toPx(); alpha = t }
                 .clip(shape)
                 .background(Kit.colors.popover)
