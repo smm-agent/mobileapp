@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 
 private const val TASK = "id projectId type status title instructions publicationId variantId accountIds runAt workerId workerName attempt lastError createdAt finishedAt lastActivityAt openQuestionCount progress { current percent message updatedAt stages { key title status note } }"
 private const val QUESTION = "id taskId projectId header question multiSelect allowOther status createdAt options { label description } answer { selected text }"
-private const val NOTE = "id mediaKind variantId revisionNumber mediaId kind startSec endSec text chunk { id name kind } props status reply newStartSec newEndSec thread { actorType text status at } authorType createdAt"
+private const val NOTE = "id mediaKind variantId revisionId revisionNumber mediaId kind startSec endSec text assetMediaId asset { id name kind mimeType url av { durationSec } } chunk { id name kind } props status reply resolvedRevisionId newStartSec newEndSec thread { actorType text status at } authorType createdAt"
 private const val ACCOUNT_FULL = "id name socialNetwork category url postingDescription cadence isActive publishMode senderConfigured formats audienceId language postTime feedbackCheck"
 private const val CHUNK_VERSION = "id number text usage note createdAt media { ${Gq.MEDIA} }"
 private const val CHUNK = "id name kind required auto isActive bindings { formats networks } currentVersion { $CHUNK_VERSION }"

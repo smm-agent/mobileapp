@@ -91,10 +91,10 @@ public suspend fun OpClient.retryPublish(conn: String, variantId: String): Resul
     "retryPublish", Variant.serializer(), vars("v" to variantId),
 )
 
-/** The variant as the editors need it: the revisions' media with their frames and sound. */
+/** The variant as the editors need it: the revisions' media with their frames and sound, and the agent's edit data ([Revision.edit]). */
 public suspend fun OpClient.variantForEditing(conn: String, id: String): Result<Variant> {
     val media = "${Gq.MEDIA.replace("av { durationSec width height }", "av { durationSec width height storyboard { url intervalSec count cols rows tileW tileH } } waveform { bucketSec peaks }")}"
-    val revision = "id variantId number content title mediaIds authorType note createdAt media { $media }"
+    val revision = "id variantId number content title mediaIds authorType note video createdAt media { $media }"
     return query(
         conn,
         "query(\$id: ID!) { variant(id: \$id) { ${Gq.VARIANT.replace(Gq.MEDIA, media)} revisions { $revision } } }",
