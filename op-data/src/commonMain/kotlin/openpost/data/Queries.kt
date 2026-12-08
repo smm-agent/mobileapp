@@ -136,6 +136,12 @@ public suspend fun OpClient.chunk(conn: String, id: String): Result<Chunk> = que
     conn, "query(\$id: ID!) { chunk(id: \$id) { $CHUNK versions { $CHUNK_VERSION } } }", "chunk", Chunk.serializer(), vars("id" to id),
 )
 
+/** A new text chunk of the project: its name and what it says (the first version). */
+public suspend fun OpClient.createChunk(conn: String, project: String, name: String, text: String): Result<Chunk> = query(
+    conn, "mutation(\$p: ID!, \$i: ChunkInput!) { createChunk(projectId: \$p, input: \$i) { $CHUNK } }", "createChunk", Chunk.serializer(),
+    vars("p" to project, "i" to vars("name" to name, "kind" to "text", "text" to text)),
+)
+
 public suspend fun OpClient.workers(conn: String): Result<List<Worker>> = query(conn, "query { workers { $WORKER } }", "workers", ListSerializer(Worker.serializer()))
 
 public suspend fun OpClient.issueWorkerKey(conn: String, name: String, projects: List<String>): Result<IssuedWorkerKey> = query(

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,9 +61,9 @@ import op.ui.kit.tap
  * record's bar takes the place of the tab bar, so it also keeps clear of the home indicator.
  */
 @Composable
-fun Screen(width: PageWidth = PageWidth.Default, bottom: (@Composable RowScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun Screen(width: PageWidth = PageWidth.Default, bottom: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) { Page(width, content = content) }
+        Box(Modifier.weight(1f).fillMaxWidth().then(modifier)) { Page(width, content = content) }
         if (bottom != null) ActionBar(content = bottom)
     }
 }
@@ -103,8 +104,8 @@ fun Top(title: String, sub: String? = null, back: Boolean = LocalApp.current.rou
 
 /** A row of chips that scrolls sideways when it does not fit. */
 @Composable
-fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+fun ChipRow(modifier: Modifier = Modifier, state: ScrollState = rememberScrollState(), content: @Composable RowScope.() -> Unit) {
+    Row(modifier.horizontalScroll(state), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
 }
 
 /** A choice of a few views of one thing: all of them visible, one in force. */

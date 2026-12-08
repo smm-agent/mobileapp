@@ -20,7 +20,16 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import op.ui.parts.plainText
+import op.ui.parts.richText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -152,16 +161,46 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     val app = LocalApp.current
     val clipboard = LocalClipboardManager.current
     val phone = compact
-    Screen(bottom = { Decision(r, p, v, { app.go(r.copy(net = v.id, view = "revise")) }, { app.go(r.copy(net = v.id, view = "decline")) }) }) {
+    val density = LocalDensity.current
+    // A swipe across the screen goes to the next platform (right to left) or the one before it (left to right).
+    val swipe = Modifier.pointerInput(p.id, v.id) {
+        val edge = with(density) { 24.dp.toPx() }
+        val far = with(density) { 72.dp.toPx() }
+        var dx = 0f
+        var fromEdge = false
+        detectHorizontalDragGestures(
+            onDragStart = { dx = 0f; fromEdge = it.x < edge },
+            onDragEnd = {
+                val i = p.variants.indexOfFirst { it.id == v.id }
+                val to = when {
+                    fromEdge -> null
+                    dx < -far -> p.variants.getOrNull(i + 1)
+                    dx > far -> p.variants.getOrNull(i - 1)
+                    else -> null
+                }
+                if (to != null) app.go(r.copy(net = to.id, view = null))
+            },
+        ) { _, d -> dx += d }
+    }
+    val openEditor = if (v.video != null) ({ app.go(Route.Edits(r.conn, r.project, p.id, v.id, v.currentRevisionNumber)) }) else null
+    Screen(bottom = { Decision(r, p, v, { app.go(r.copy(net = v.id, view = "revise")) }, { app.go(r.copy(net = v.id, view = "decline")) }) }, modifier = swipe) {
         Top(p.name, listOfNotNull(p.topic?.name, whenText(v.effectiveScheduledAt ?: p.scheduledAt)).joinToString(" · ")) {
             RoundKey(Lucide.Link, tr("Ссылка"), "link") { clipboard.setText(AnnotatedString(shareLink(r.copy(net = v.id)))); app.toast(tr("Ссылка скопирована")) }
         }
-        ChipRow {
+        // The chosen platform's pill rolls to the middle of the row, so the next ones are in sight.
+        val pills = rememberScrollState()
+        val spots = remember(p.id) { mutableMapOf<String, Pair<Int, Int>>() }
+        var rowWidth by remember { mutableStateOf(0) }
+        LaunchedEffect(v.id, rowWidth) {
+            val (x, w) = spots[v.id] ?: return@LaunchedEffect
+            pills.animateScrollTo((x + w / 2 - rowWidth / 2).coerceIn(0, pills.maxValue))
+        }
+        ChipRow(Modifier.onSizeChanged { rowWidth = it.width }, pills) {
             p.variants.forEach { x ->
                 val on = x.id == v.id
                 val net = Nets.of(x.network)
                 Row(
-                    Modifier.mark("net:${x.id}").clip(CircleShape).border(if (on) 2.dp else 1.dp, if (on) Op.colors.brand else Kit.colors.border, CircleShape).background(if (on) Op.colors.brandSoft else Kit.colors.card)
+                    Modifier.mark("net:${x.id}").onPlaced { spots[x.id] = it.positionInParent().x.toInt() to it.size.width }.clip(CircleShape).border(if (on) 2.dp else 1.dp, if (on) Op.colors.brand else Kit.colors.border, CircleShape).background(if (on) Op.colors.brandSoft else Kit.colors.card)
                         .tap { app.go(r.copy(net = x.id, view = null)) }.padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -177,11 +216,11 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
             app.go(Route.Section(r.conn, r.project, "platforms", v.accountId))
         }
         if (phone) {
-            if (v.tall()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { NetPreview(r.conn, p, v, Modifier.width(210.dp)) }
-            else NetPreview(r.conn, p, v, Modifier.fillMaxWidth())
+            if (v.tall()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { NetPreview(r.conn, p, v, Modifier.width(210.dp), openEditor) }
+            else NetPreview(r.conn, p, v, Modifier.fillMaxWidth(), openEditor)
             Side(r, p, v)
         } else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { NetPreview(r.conn, p, v, Modifier.width(if (v.tall()) 300.dp else 460.dp)) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { NetPreview(r.conn, p, v, Modifier.width(if (v.tall()) 300.dp else 460.dp), openEditor) }
             Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Side(r, p, v) }
         }
     }
@@ -238,7 +277,7 @@ private fun Side(r: Route.Pub, p: Publication, v: Variant) {
                 })
             }
         } else {
-            Text(v.content, Modifier.mark("pub:text"), style = Type.bodyMedium)
+            PostText(v, Modifier.mark("pub:text"), Type.bodyMedium, Kit.colors.foreground, Op.colors.brandText)
             Text(tr("{0} знаков", v.content.length) + (v.currentRevisionNumber?.let { " · " + tr("Версия {0}", it) } ?: ""), style = Type.caption, color = Kit.colors.mutedForeground)
         }
     }
@@ -354,16 +393,23 @@ private fun TimeDialog(conn: String, v: Variant, onDismiss: () -> Unit) {
 
 // ───────────────────────────── as the platform shows it ─────────────────────────────
 
+/** A variant's text with its formatting (`<b>`, `<i>`, …) and links that open on tap — see [richText]. */
+@Composable
+private fun PostText(v: Variant, modifier: Modifier = Modifier, style: TextStyle, color: Color, link: Color, maxLines: Int = Int.MAX_VALUE) {
+    val text = remember(v.content, v.network, link) { richText(v.content, v.network, link) }
+    BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
+}
+
 /** A variant drawn the way its platform shows it: a channel's message, a wall post, an article card, a vertical video. */
 @Composable
-fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Modifier) {
+fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Modifier, onPlay: (() -> Unit)? = null) {
     val shape = RoundedCornerShape(16.dp)
     val net = Nets.of(v.network)
     val project = LocalStore.current.project(conn, p.projectId)?.name ?: ""
     val pic = v.picture()
     val poster = v.video?.previewUrl ?: pic?.url
     when {
-        v.tall() -> Box(modifier.aspectRatio(9f / 16f).clip(shape).background(Color(0xFF101114))) {
+        v.tall() -> Box(modifier.aspectRatio(9f / 16f).clip(shape).background(Color(0xFF101114)).then(if (onPlay != null) Modifier.mark("play").tap(shape, hover = false, onClick = onPlay) else Modifier)) {
             if (poster != null) RemoteImage(conn, poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
             if (v.format == "story") Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -375,7 +421,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
             }
             if (v.isVideo()) Box(Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) { Icon(Lucide.Play, null, size = 26.dp, tint = Color.White) }
             Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(v.content, style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                PostText(v, style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, link = Color(0xFF9FD4FF), maxLines = 3)
                 val d = v.video?.av?.durationSec
                 if (d != null) Text("${d.toInt() / 60}:${(d.toInt() % 60).toString().padStart(2, '0')} · " + formatLabel(v.format), style = Type.caption, color = Color.White.copy(alpha = 0.8f))
             }
@@ -385,7 +431,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                 if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(170.dp))
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(v.account?.name ?: project, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = net.color)
-                    Text(v.content, style = Type.bodyMedium, color = Color(0xFF16181C))
+                    PostText(v, style = Type.bodyMedium, color = Color(0xFF16181C), link = Color(0xFF168ACD))
                     Dates.local(v.effectiveScheduledAt)?.let { Text(Dates.clock(it), Modifier.align(Alignment.End), style = Type.caption, color = Color(0xFF8A96A3)) }
                 }
             }
@@ -393,8 +439,8 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
         net.id == "dzen" -> Column(modifier.clip(shape).background(Kit.colors.card).border(1.dp, Kit.colors.border, shape)) {
             if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(180.dp))
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(v.currentRevision?.title ?: v.content.substringBefore(". "), style = Kit.typography.h4.copy(fontWeight = FontWeight.Bold))
-                Text(v.content.substringAfter(". ", ""), style = Type.bodyMedium, color = Kit.colors.mutedForeground, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                Text(v.currentRevision?.title ?: plainText(v.content).substringBefore(". "), style = Kit.typography.h4.copy(fontWeight = FontWeight.Bold))
+                Text(plainText(v.content).substringAfter(". ", ""), style = Type.bodyMedium, color = Kit.colors.mutedForeground, maxLines = 6, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NetBadge(net, 20.dp)
                     Text(v.account?.name ?: project, style = Type.caption, color = Kit.colors.mutedForeground)
@@ -409,7 +455,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                     Text(tr("Новость организации"), style = Type.caption, color = Kit.colors.mutedForeground)
                 }
             }
-            Text(v.content, style = Type.bodyMedium)
+            PostText(v, style = Type.bodyMedium, color = Kit.colors.foreground, link = Op.colors.brandText)
             if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(10.dp)))
         }
         else -> Column(modifier.clip(shape).background(Kit.colors.card).border(1.dp, Kit.colors.border, shape)) {
@@ -420,7 +466,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                     Text(whenText(v.effectiveScheduledAt ?: p.scheduledAt), style = Type.caption, color = Kit.colors.mutedForeground)
                 }
             }
-            Text(v.content, Modifier.padding(horizontal = 14.dp), style = Type.bodyMedium)
+            PostText(v, Modifier.padding(horizontal = 14.dp), Type.bodyMedium, Kit.colors.foreground, Op.colors.brandText)
             if (pic != null) RemoteImage(conn, pic.url, Modifier.padding(14.dp).fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp)))
             Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp, top = if (pic == null) 14.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 listOf(Lucide.Heart, Lucide.MessageCircle, Lucide.Share2).forEach { Icon(it, null, size = 20.dp, tint = Kit.colors.mutedForeground) }

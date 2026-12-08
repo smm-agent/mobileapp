@@ -94,6 +94,7 @@ import op.ui.kit.whenText
 import openpost.contract.OpLinks
 import openpost.data.VideoNote
 import openpost.data.chunks
+import openpost.data.createChunk
 import openpost.data.uploadMedia
 
 private val Ink = Color(0xFF0B0B0D)
@@ -343,6 +344,8 @@ private fun Hint(text: String, button: String, onClick: () -> Unit) {
 private fun DraftSheet(s: EditorState) {
     val d = s.draft ?: return
     val chunks = remember { mutableStateOf<kotlin.collections.List<openpost.data.Chunk>>(emptyList()) }
+    var newChunk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var creating by remember { mutableStateOf(false) }
     LaunchedEffect(d.kind) { if (d.kind == "chunk") s.conn?.let { c -> s.client.chunks(c, s.config.project).onSuccess { list -> chunks.value = list.filter { it.isActive } } } }
     val pick = rememberFilePicker(20L * 1024 * 1024, { s.toasts.show(tr("Файл слишком большой"), it, "danger") }) { file ->
         val c = s.conn ?: return@rememberFilePicker
@@ -358,6 +361,23 @@ private fun DraftSheet(s: EditorState) {
         }
         if (d.kind == "chunk") Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             chunks.value.forEach { c -> Chip(c.name, d.chunkId == c.id, { s.draft = d.copy(chunkId = c.id) }, Modifier.mark("editor:chunk-${c.id}")) }
+            Chip("+ " + tr("Новый чанк"), newChunk != null, { newChunk = if (newChunk == null) "" to "" else null }, Modifier.mark("editor:chunk-new"))
+        }
+        // A chunk that is not in the project yet: made here, picked at once, and the edit goes on.
+        val nc = newChunk
+        if (d.kind == "chunk" && nc != null) {
+            Input(nc.first, { newChunk = it to nc.second }, Modifier.fillMaxWidth().mark("editor:chunk-name"), placeholder = tr("Название чанка"))
+            Input(nc.second, { newChunk = nc.first to it }, Modifier.fillMaxWidth().mark("editor:chunk-text"), placeholder = tr("Что в нём: текст, который агент вставит"), singleLine = false, minLines = 2)
+            Button(tr("Создать чанк"), enabled = nc.first.isNotBlank() && nc.second.isNotBlank() && !creating, loading = creating, size = ButtonSize.Sm, variant = ButtonVariant.Outline, modifier = Modifier.mark("editor:chunk-create"), onClick = {
+                val c = s.conn ?: return@Button
+                creating = true
+                s.scope.launch {
+                    s.client.createChunk(c, s.config.project, nc.first.trim(), nc.second.trim())
+                        .onSuccess { made -> chunks.value = chunks.value + made; s.draft = s.draft?.copy(chunkId = made.id); newChunk = null }
+                        .onFailure { s.toasts.error(it) }
+                    creating = false
+                }
+            })
         }
         if (d.kind == "image" || d.kind == "audio") Button(d.assetName ?: tr("Выбрать файл"), onClick = pick, variant = ButtonVariant.Outline, size = ButtonSize.Sm, modifier = Modifier.mark("editor:asset"))
         Input(
