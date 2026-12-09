@@ -243,11 +243,14 @@ private fun Side(r: Route.Pub, p: Publication, v: Variant) {
             Text("${formatLabel(v.format)} · ${net.title}" + (v.account?.name?.let { " · $it" } ?: ""), Modifier.weight(1f), style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         val at = Dates.local(v.publishedAt ?: v.effectiveScheduledAt ?: p.scheduledAt)
-        Row(Modifier.fillMaxWidth().mark("time").clip(RoundedCornerShape(10.dp)).border(1.dp, Kit.colors.border, RoundedCornerShape(10.dp)).then(if (locked) Modifier else Modifier.tap { app.go(r.copy(view = "time")) }).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Waiting for approval with a time already gone: the time is red and asks for a new one.
+        val late = v.status == "pending_review" && pastDue(p, v)
+        Row(Modifier.fillMaxWidth().mark("time").clip(RoundedCornerShape(10.dp)).border(1.dp, if (late) Kit.colors.destructive else Kit.colors.border, RoundedCornerShape(10.dp)).then(if (locked) Modifier else Modifier.tap { app.go(r.copy(view = "time")) }).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Lucide.CalendarClock, null, size = 18.dp, tint = Kit.colors.mutedForeground)
             Column(Modifier.weight(1f)) {
                 Text(if (v.status == "published") tr("Вышло") else tr("Выйдет"), style = Type.caption, color = Kit.colors.mutedForeground)
-                Text(if (at == null) tr("Время не назначено") else whenText(v.publishedAt ?: v.effectiveScheduledAt ?: p.scheduledAt) + " · " + Dates.weekdayFull(at.date), style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium))
+                Text(if (at == null) tr("Время не назначено") else whenText(v.publishedAt ?: v.effectiveScheduledAt ?: p.scheduledAt) + " · " + Dates.weekdayFull(at.date), style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium), color = if (late) Kit.colors.destructive else Color.Unspecified)
+                if (late) Text(tr("Время уже прошло — выберите новое"), Modifier.mark("time-past"), style = Type.caption, color = Kit.colors.destructive)
             }
             if (!locked) Text(tr("Изменить"), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Op.colors.brandText)
         }
@@ -323,7 +326,7 @@ private fun androidx.compose.foundation.layout.RowScope.Decision(r: Route.Pub, p
             Button(tr("Отклонить"), onClick = onDecline, variant = ButtonVariant.Ghost, modifier = Modifier.mark("decline"))
             Button(tr("На доработку"), onClick = onRevise, variant = ButtonVariant.Outline, modifier = Modifier.mark("revise"))
             Button(tr("Утвердить"), modifier = Modifier.weight(1f).mark("approve"), onClick = {
-                approve(app, store, r.conn, p, v) {
+                approve(app, store, r.conn, p, v, { app.go(r.copy(net = v.id, view = "time")) }) {
                     // The next variant of the same publication that still waits opens by itself.
                     p.variants.firstOrNull { it.id != v.id && it.status == "pending_review" }?.let { app.go(r.copy(net = it.id, view = null)) }
                 }

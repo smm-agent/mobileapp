@@ -87,9 +87,20 @@ import openpost.data.requestChanges
 import openpost.data.revokeApproval
 import openpost.data.reviewQueue
 
-/** «Утвердить» the revision on screen; the toast offers to take it back (the server's «revokeApproval»). */
-fun approve(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, then: () -> Unit = {}) {
+/** The time this variant was to go out has already passed: it cannot be approved before a new one is chosen. */
+fun pastDue(p: Publication, v: Variant, now: Long = kotlin.time.Clock.System.now().toEpochMilliseconds()): Boolean =
+    (v.effectiveScheduledAt ?: p.scheduledAt)?.let(::parseIsoMs)?.let { it <= now } ?: false
+
+/**
+ * «Утвердить» the revision on screen; the toast offers to take it back (the server's «revokeApproval»).
+ * A variant whose time has passed is not approved: [onPastDue] takes the person to choosing a new time.
+ */
+fun approve(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, onPastDue: () -> Unit, then: () -> Unit = {}) {
     val rev = v.currentRevisionId ?: return app.toast(tr("Нет версии для утверждения"), tone = "danger")
+    if (pastDue(p, v)) {
+        app.toast(tr("Время публикации уже прошло"), tr("Выберите новое время, потом утвердите"), "danger")
+        return onPastDue()
+    }
     store.scope.launch {
         store.client.approve(conn, v.id, rev).onSuccess {
             store.changed()
@@ -207,8 +218,8 @@ fun ReviewScreen(r: Route.Review) {
                 if (all.isEmpty()) tr("Всё согласовано") else tr("Здесь пусто"),
                 if (all.isEmpty()) tr("Новые варианты появятся здесь, когда агенты их подготовят.") else tr("В этом виде ничего не ждёт."),
             ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Content(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
-            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
-            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
+            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
+            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
         }
     }
     revising?.let { (p, v) -> ReviseDialog(r.conn, p, v) { app.go(r.copy(revise = null)) } }
@@ -272,8 +283,11 @@ private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modif
             Thumb(conn, v, Modifier.size(if (tall) 60.dp else 84.dp, if (tall) 84.dp else 64.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Lucide.CalendarDays, null, size = 14.dp, tint = Kit.colors.mutedForeground)
-            Text(whenText(v.effectiveScheduledAt ?: p.scheduledAt), Modifier.weight(1f), style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1)
+            // A time already passed is shown in red: such a variant needs a new time before it is approved.
+            val late = pastDue(p, v, now)
+            val dateColor = if (late) Kit.colors.destructive else Kit.colors.mutedForeground
+            Icon(Lucide.CalendarDays, null, size = 14.dp, tint = dateColor)
+            Text(whenText(v.effectiveScheduledAt ?: p.scheduledAt), Modifier.weight(1f).mark("when:${v.id}"), style = Type.caption, color = dateColor, maxLines = 1)
             Button(tr("На доработку"), onClick = onRevise, variant = ButtonVariant.Outline, size = ButtonSize.Sm, modifier = Modifier.mark("revise:${v.id}"))
             Button(tr("Утвердить"), onClick = onApprove, size = ButtonSize.Sm, modifier = Modifier.mark("approve:${v.id}"))
         }
