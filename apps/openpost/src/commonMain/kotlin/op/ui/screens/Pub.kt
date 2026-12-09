@@ -100,6 +100,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.launch
 import op.LocalStore
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.asTimeZone
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import op.ui.kit.EmptyState
@@ -227,7 +230,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     // Dialogs are views of the route: each has its own link.
     if (r.view == "revise" && v.status == "pending_review") ReviseDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
     if (r.view == "decline" && v.status == "pending_review") DeclineDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
-    if (r.view == "time") TimeDialog(r.conn, v) { app.go(r.copy(view = null)) }
+    if (r.view == "time") TimeDialog(r.conn, p.projectId, v) { app.go(r.copy(view = null)) }
 }
 
 /** The status and the time, the text with its editing, the ways to the media's edits, to the other views, to the task. */
@@ -358,7 +361,7 @@ private fun androidx.compose.foundation.layout.RowScope.Decision(r: Route.Pub, p
 
 /** The day and the hour this variant goes out. */
 @Composable
-private fun TimeDialog(conn: String, v: Variant, onDismiss: () -> Unit) {
+private fun TimeDialog(conn: String, project: String, v: Variant, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val store = LocalStore.current
     val today = Dates.today()
@@ -367,11 +370,14 @@ private fun TimeDialog(conn: String, v: Variant, onDismiss: () -> Unit) {
     var time by remember { mutableStateOf(was?.let { Dates.clock(it) } ?: "10:30") }
     val nowClock = Dates.clock(kotlin.time.Clock.System.now().toLocalDateTime(Dates.zone))
     val past = day == 0 && time <= nowClock
+    val instant = run {
+        val date = kotlinx.datetime.LocalDate.fromEpochDays(today.toEpochDays() + day)
+        val (h, m) = time.split(':').map { it.toInt() }
+        kotlinx.datetime.LocalDateTime(date.year, date.month, date.day, h, m).toInstant(Dates.zone)
+    }
+    val readers = remember(project, v.account?.language) { readerZones(store.project(conn, project)?.timezone, v.account?.language) }
     Dialog(onDismiss, tr("Когда опубликовать"), Nets.of(v.network).title, icon = Lucide.CalendarClock, footer = {
         DialogActions(tr("Сохранить"), onCancel = onDismiss, enabled = !past, onConfirm = {
-            val date = kotlinx.datetime.LocalDate.fromEpochDays(today.toEpochDays() + day)
-            val (h, m) = time.split(':').map { it.toInt() }
-            val instant = kotlinx.datetime.LocalDateTime(date.year, date.month, date.day, h, m).toInstant(Dates.zone)
             store.scope.launch {
                 store.client.setSchedule(conn, v.id, instant.toString()).onSuccess {
                     store.changed()
@@ -391,7 +397,48 @@ private fun TimeDialog(conn: String, v: Variant, onDismiss: () -> Unit) {
         Label(tr("Время"))
         ChipRow { listOf("09:00", "10:30", "12:00", "16:00", "18:00", "20:00").forEach { t -> Chip(t, time == t, { time = t }, Modifier.mark("at:$t")) } }
         if (past) Text(tr("Это время сегодня уже прошло"), style = Type.caption, color = Kit.colors.destructive)
+        if (readers.isNotEmpty()) {
+            Label(tr("Время у читателей"))
+            readers.forEach { z ->
+                val t = instant.toLocalDateTime(z.zone)
+                Row(Modifier.fillMaxWidth().mark("reader-time:${z.id}"), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(tr(z.name), style = Type.caption, color = Kit.colors.mutedForeground)
+                    Text(Dates.weekdayShort(t.date) + ", " + Dates.short(t.date) + ", " + Dates.clock(t), style = Type.caption)
+                }
+            }
+        }
     }
+}
+
+/** A place where readers live: its IANA zone, a name to show, and the standard UTC offset used where the zone database is missing (the web). */
+private class ReaderZone(val id: String, val name: String, val offsetHours: Int) {
+    val zone: TimeZone by lazy { runCatching { TimeZone.of(id) }.getOrElse { UtcOffset(hours = offsetHours).asTimeZone() } }
+}
+
+/** Where readers of a language mostly live (the account's language is a lowercase code). */
+private val languageZones = mapOf(
+    "ru" to listOf(ReaderZone("Europe/Moscow", "Москва", 3)),
+    "en" to listOf(ReaderZone("America/New_York", "Нью-Йорк", -5), ReaderZone("Europe/London", "Лондон", 0)),
+    "es" to listOf(ReaderZone("Europe/Madrid", "Испания", 1), ReaderZone("America/Mexico_City", "Мексика", -6), ReaderZone("America/Argentina/Buenos_Aires", "Аргентина", -3)),
+    "pt" to listOf(ReaderZone("America/Sao_Paulo", "Бразилия", -3), ReaderZone("Europe/Lisbon", "Португалия", 0)),
+    "de" to listOf(ReaderZone("Europe/Berlin", "Германия", 1)),
+    "fr" to listOf(ReaderZone("Europe/Paris", "Франция", 1)),
+    "it" to listOf(ReaderZone("Europe/Rome", "Италия", 1)),
+    "tr" to listOf(ReaderZone("Europe/Istanbul", "Турция", 3)),
+    "uk" to listOf(ReaderZone("Europe/Kyiv", "Украина", 2)),
+    "kk" to listOf(ReaderZone("Asia/Almaty", "Казахстан", 5)),
+    "vi" to listOf(ReaderZone("Asia/Ho_Chi_Minh", "Вьетнам", 7)),
+    "id" to listOf(ReaderZone("Asia/Jakarta", "Индонезия", 7)),
+)
+
+/** The zones to show the time in: the project's own zone, then where readers of the platform's language live; not the one the phone is in. */
+private fun readerZones(projectZone: String?, language: String?): List<ReaderZone> {
+    val byLanguage = languageZones[language?.trim()?.lowercase()?.take(2)].orEmpty()
+    val known = languageZones.values.flatten()
+    val own = projectZone?.trim()?.takeIf { it.isNotEmpty() }?.let { id ->
+        known.firstOrNull { it.id == id } ?: runCatching { TimeZone.of(id) }.getOrNull()?.let { ReaderZone(id, id.substringAfterLast('/').replace('_', ' '), 0) }
+    }
+    return (listOfNotNull(own) + byLanguage).distinctBy { it.id }.filter { it.id != Dates.zone.id }
 }
 
 // ───────────────────────────── as the platform shows it ─────────────────────────────
