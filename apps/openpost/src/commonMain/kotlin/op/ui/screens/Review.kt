@@ -58,6 +58,7 @@ import op.ui.kit.DialogActions
 import op.ui.kit.EmptyState
 import op.ui.kit.Grid
 import op.ui.kit.PanelShape
+import op.ui.kit.parseIsoMs
 import op.ui.kit.Tone
 import op.ui.kit.color
 import op.ui.kit.compact
@@ -186,7 +187,9 @@ fun ReviewScreen(r: Route.Review) {
     val app = LocalApp.current
     val store = LocalStore.current
     val q = rememberLoad(r.conn, r.project) { store.client.reviewQueue(r.conn, r.project) }
+    // Longest-waiting first: what has waited the most is the most urgent; variants without a date go last.
     val all = q.value?.groups.orEmpty().flatMap { g -> g.variants.filter { it.status == "pending_review" }.map { g.publication to it } }
+        .sortedBy { (_, v) -> v.waitingSince?.let(::parseIsoMs) ?: Long.MAX_VALUE }
     val list = all.filter { matches(it.second, r.f) }
     val revising = all.firstOrNull { it.second.id == r.revise }
     val now = remember(q.value) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
