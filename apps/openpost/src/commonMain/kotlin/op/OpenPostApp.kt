@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import openpost.contract.AssistantConfig
 import openpost.contract.OpApps
 import openpost.contract.OpConfigs
 import openpost.contract.OpLinks
@@ -73,6 +74,7 @@ internal class OpenPostInstance(
         toasts = toasts,
         onPath = { remember() },
         openEditor = ::openEditor,
+        openAssistant = ::openAssistant,
     )
 
     /** Whether the start came from a link (the config) — then the last place does not override it. */
@@ -112,6 +114,12 @@ internal class OpenPostInstance(
 
     override fun restore(state: JsonObject) {
         runCatching { OpJson.decodeFromJsonElement(AppState.Saved.serializer(), state) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
+    }
+
+    private fun openAssistant(conn: String) {
+        runtime.scope.launch {
+            runtime.navigation.openApp(OpApps.Assistant, OpConfigs.assistant(AssistantConfig(conn = conn))).onFailure { toasts.error(it) }
+        }
     }
 
     private fun openEditor(to: Route.InProject) {

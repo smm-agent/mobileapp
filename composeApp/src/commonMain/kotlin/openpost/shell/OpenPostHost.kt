@@ -10,6 +10,7 @@ import cx.m42.superizer.runtime.HostInfo
 import cx.m42.superizer.ui.shell.SuperizerShell
 import kotlinx.coroutines.CoroutineScope
 import op.OpenPostApp
+import op.assistant.AssistantApp
 import op.editor.VideoEditorApp
 import op.photo.PhotoEditorApp
 import openpost.contract.OP_SCHEME
@@ -23,8 +24,8 @@ import openpost.data.SessionStore
 import openpost.data.opHttpClient
 
 /**
- * The shell: one host with OpenPost and its editors, the connections every app shares, and nothing else.
- * OpenPost opens at the start; the editors are public apps that are not put on Home.
+ * The shell: one host with OpenPost, its editors and the assistant, the connections every app shares, and nothing else.
+ * OpenPost opens at the start; the editors and the assistant are public apps that are not put on Home.
  */
 class OpenPostHost(
     scope: CoroutineScope,
@@ -44,6 +45,7 @@ class OpenPostHost(
         register(OpenPostApp())
         register(VideoEditorApp())
         register(PhotoEditorApp())
+        register(AssistantApp())
         home(OpApps.OpenPost.value)
         startApp(OpApps.OpenPost.value)
         reopenLastApp()

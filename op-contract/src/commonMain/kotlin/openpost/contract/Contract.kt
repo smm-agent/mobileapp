@@ -10,6 +10,7 @@ public object OpApps {
     public val OpenPost: AppId = AppId("openpost")
     public val VideoEditor: AppId = AppId("video-editor")
     public val PhotoEditor: AppId = AppId("photo-editor")
+    public val Assistant: AppId = AppId("assistant")
 }
 
 /** `openpost://app/<id>/<path>?…` — the scheme the shell answers to. */
@@ -60,20 +61,34 @@ public data class PhotoEditorConfig(
     val linked: Boolean = false,
 )
 
+/**
+ * The assistant of one server: the same agent as the web's `/assistant`, over the device's connection [conn]
+ * (empty: the first connection that is signed in) and, when a link names one, its conversation [c].
+ * Link: `openpost://app/assistant/chat?conn=<id>&c=<conversation id>`.
+ */
+@Serializable
+public data class AssistantConfig(
+    val conn: String = "",
+    val c: String? = null,
+)
+
 public object OpConfigs {
     public val openPost: AppConfigSpec<OpenPostConfig> = AppConfigSpec(OpenPostConfig.serializer(), OpenPostConfig())
     public val videoEditor: AppConfigSpec<VideoEditorConfig> = AppConfigSpec(VideoEditorConfig.serializer(), VideoEditorConfig())
     public val photoEditor: AppConfigSpec<PhotoEditorConfig> = AppConfigSpec(PhotoEditorConfig.serializer(), PhotoEditorConfig())
+    public val assistant: AppConfigSpec<AssistantConfig> = AppConfigSpec(AssistantConfig.serializer(), AssistantConfig())
 
     public fun openPost(value: OpenPostConfig): AppConfig = openPost.encode(value)
     public fun videoEditor(value: VideoEditorConfig): AppConfig = videoEditor.encode(value)
     public fun photoEditor(value: PhotoEditorConfig): AppConfig = photoEditor.encode(value)
+    public fun assistant(value: AssistantConfig): AppConfig = assistant.encode(value)
 }
 
 /**
  * The deep links. Superizer matches a link's path exactly, so the ids travel in the query:
  * `openpost://app/openpost/open?at=…`, `openpost://app/video-editor/edits?conn=…&project=…&pub=…&net=…&v=…&t=…&note=…&view=…`,
- * `openpost://app/photo-editor/marks?conn=…&project=…&pub=…&net=…&v=…&media=…&mark=…&view=…`.
+ * `openpost://app/photo-editor/marks?conn=…&project=…&pub=…&net=…&v=…&media=…&mark=…&view=…`,
+ * `openpost://app/assistant/chat?conn=…&c=…`.
  */
 public object OpLinks {
     /** The screen of a publication's variant, as OpenPost's own routes spell it (`OpenPostConfig.at`). */
@@ -83,6 +98,7 @@ public object OpLinks {
     public const val OPEN: String = "open"
     public const val EDITS: String = "edits"
     public const val MARKS: String = "marks"
+    public const val CHAT: String = "chat"
 
     public fun openPostConfig(q: Map<String, String>): OpenPostConfig = OpenPostConfig(at = q["at"]?.takeIf { it.isNotBlank() })
 
@@ -96,6 +112,9 @@ public object OpLinks {
         v = q["v"]?.toIntOrNull(), media = q["media"], mark = q["mark"], view = q["view"], linked = true,
     )
 
+    public fun assistantConfig(q: Map<String, String>): AssistantConfig =
+        AssistantConfig(conn = q["conn"].orEmpty(), c = q["c"]?.takeIf { it.isNotBlank() })
+
     public fun open(at: String): String = "$OP_SCHEME://app/${OpApps.OpenPost}/$OPEN" + query("at" to at)
 
     public fun edits(c: VideoEditorConfig): String = "$OP_SCHEME://app/${OpApps.VideoEditor}/$EDITS" + query(
@@ -105,6 +124,8 @@ public object OpLinks {
     public fun marks(c: PhotoEditorConfig): String = "$OP_SCHEME://app/${OpApps.PhotoEditor}/$MARKS" + query(
         "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net, "v" to c.v, "media" to c.media, "mark" to c.mark, "view" to c.view,
     )
+
+    public fun chat(c: AssistantConfig): String = "$OP_SCHEME://app/${OpApps.Assistant}/$CHAT" + query("conn" to c.conn, "c" to c.c)
 
     public fun query(vararg kv: Pair<String, Any?>): String =
         kv.filter { it.second != null && it.second != "" }

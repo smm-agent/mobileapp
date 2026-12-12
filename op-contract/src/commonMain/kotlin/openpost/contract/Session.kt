@@ -62,4 +62,6 @@ public data class ServerAbout(
     val version: String = "",
     val protocolVersion: Int = 0,
     val captcha: Boolean = false,
+    /** The server has the assistant on. Whether this person may use it is the session's answer (403). */
+    val assistant: Boolean = false,
 )

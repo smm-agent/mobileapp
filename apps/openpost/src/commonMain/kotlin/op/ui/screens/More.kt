@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import com.composables.icons.lucide.Image
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Layers
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Send
@@ -92,10 +94,20 @@ import openpost.data.workers
 @Composable
 fun MoreScreen(r: Route.More) {
     val app = LocalApp.current
+    val store = LocalStore.current
+    LaunchedEffect(r.conn) { store.refreshAssistant(r.conn) }
     fun section(name: String) = Route.Section(r.conn, r.project, name)
     Screen {
         Top(tr("Ещё"), back = false)
         Panel(flush = true, gap = 0.dp) {
+            // Only where the server has the assistant on; whether this person may use it, the chat tells.
+            if (store.assistant[r.conn] == true) {
+                Line(
+                    tr("Ассистент"), Modifier.mark("more:assistant"), sub = tr("Спросить про посты, планы и задания"), chevron = true,
+                    leading = { Icon(Lucide.Sparkles, null, size = 20.dp) }, onClick = { app.openAssistant(r.conn) },
+                )
+                RowLine(inset = 48.dp)
+            }
             @Composable
             fun item(key: String, title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, to: Route) {
                 Line(title, Modifier.mark("more:$key"), chevron = true, leading = { Icon(icon, null, size = 20.dp) }, onClick = { app.go(to) })

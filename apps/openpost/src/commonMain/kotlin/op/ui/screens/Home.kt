@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import com.composables.icons.lucide.ChartNoAxesColumn
 import com.composables.icons.lucide.ClipboardCheck
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.TriangleAlert
@@ -44,6 +46,7 @@ import op.ui.kit.Nets
 import op.ui.kit.Page
 import op.ui.kit.Panel
 import op.ui.kit.RowLine
+import op.ui.parts.Line
 import op.ui.kit.Tone
 import op.ui.kit.ago
 import op.ui.kit.byWindow
@@ -67,6 +70,7 @@ fun HomeScreen(conn: String, projectId: String) {
     val app = LocalApp.current
     val store = LocalStore.current
     val p = store.project(conn, projectId)
+    LaunchedEffect(conn) { store.refreshAssistant(conn) }
     val running = rememberLoad(conn, projectId, "running") { store.client.tasks(conn, projectId, listOf("claimed"), 10) }
     val questions = rememberLoad(conn, projectId, "questions") { store.client.openQuestions(conn, projectId) }
     val now = remember(store.version) { kotlin.time.Clock.System.now() }
@@ -94,6 +98,14 @@ fun HomeScreen(conn: String, projectId: String) {
             Tile("tasks", Lucide.ClipboardCheck, Tone.Brand, tr("Задания в работе"), p.counters.tasksOpen) { app.go(Route.Tasks(conn, projectId)) }
             Tile("help", Lucide.TriangleAlert, Tone.Danger, tr("Нужна помощь"), p.counters.needsHelp) { app.go(Route.Content(conn, projectId, "board", f = "failed")) }
             Tile("published", Lucide.ChartNoAxesColumn, Tone.Success, tr("Опубликовано за неделю"), p.counters.publishedLast7d) { app.go(Route.Content(conn, projectId, "published")) }
+        }
+        if (store.assistant[conn] == true) {
+            Panel(flush = true) {
+                Line(
+                    tr("Спросить ассистента"), Modifier.mark("home:assistant"), sub = tr("Про посты, планы и задания — и поручить дело"), chevron = true,
+                    leading = { Icon(Lucide.Sparkles, null, size = 20.dp) }, onClick = { app.openAssistant(conn) },
+                )
+            }
         }
         questions.value?.takeIf { it.isNotEmpty() }?.let { list ->
             Panel(title = tr("Вопросы агентов"), flush = true) {

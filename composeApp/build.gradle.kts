@@ -41,6 +41,7 @@ kotlin {
             implementation(project(":apps:openpost"))
             implementation(project(":apps:video-editor"))
             implementation(project(":apps:photo-editor"))
+            implementation(project(":apps:assistant"))
             implementation(libs.superizer.core)
             implementation(libs.superizer.ui)
             implementation(libs.superizer.host)

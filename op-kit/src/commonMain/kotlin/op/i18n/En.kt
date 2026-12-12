@@ -1000,4 +1000,8 @@ val En: Map<String, String> = mapOf(
     "файлов: {0}" to "files: {0}",
     "чт" to "Th",
     "шаблон" to "template",
+    "Ассистент" to "Assistant",
+    "Спросить про посты, планы и задания" to "Ask about posts, plans and tasks",
+    "Спросить ассистента" to "Ask the assistant",
+    "Про посты, планы и задания — и поручить дело" to "About posts, plans and tasks — and have things done",
 )

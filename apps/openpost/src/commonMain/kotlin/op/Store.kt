@@ -61,6 +61,15 @@ class OpStore(
     fun firstProject(): Pair<String, String>? =
         session.connections.value.firstNotNullOfOrNull { c -> projects[c.id]?.firstOrNull()?.let { c.id to it.id } }
 
+    /** conn → the server has the assistant on (its `/about`); absent until asked, and then the entry points show. */
+    val assistant = mutableStateMapOf<String, Boolean>()
+
+    /** Asks [conn]'s server whether it has the assistant. An unreachable server is not an answer: nothing changes. */
+    fun refreshAssistant(conn: String) {
+        val server = client.serverOf(conn) ?: return
+        scope.launch { session.about(server).onSuccess { assistant[conn] = it.assistant } }
+    }
+
     /** conn → its notifications, newest first. «Read» is this device's own: what is newer than [seenAt] is unread. */
     val notices = mutableStateMapOf<String, List<Notification>>()
 

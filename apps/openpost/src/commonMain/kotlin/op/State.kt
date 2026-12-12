@@ -17,6 +17,8 @@ class AppState(
     val toasts: Toasts,
     private val onPath: (String) -> Unit,
     private val openEditor: (Route.InProject) -> Unit,
+    /** The assistant of a connection, in its own app. */
+    val openAssistant: (conn: String) -> Unit = {},
 ) {
     var route by mutableStateOf(start)
         private set
