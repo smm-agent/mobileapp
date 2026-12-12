@@ -22,6 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import kotlin.time.Duration.Companion.minutes
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
@@ -367,17 +370,25 @@ private fun TimeDialog(conn: String, project: String, v: Variant, onDismiss: () 
     val today = Dates.today()
     val was = Dates.local(v.effectiveScheduledAt)
     var day by remember { mutableStateOf(was?.date?.let { (it.toEpochDays() - today.toEpochDays()).toInt().coerceIn(0, 13) } ?: 1) }
-    var time by remember { mutableStateOf(was?.let { Dates.clock(it) } ?: "10:30") }
-    val nowClock = Dates.clock(kotlin.time.Clock.System.now().toLocalDateTime(Dates.zone))
-    val past = day == 0 && time <= nowClock
-    val instant = run {
-        val date = kotlinx.datetime.LocalDate.fromEpochDays(today.toEpochDays() + day)
-        val (h, m) = time.split(':').map { it.toInt() }
-        kotlinx.datetime.LocalDateTime(date.year, date.month, date.day, h, m).toInstant(Dates.zone)
+    var typed by remember { mutableStateOf(was?.let { Dates.clock(it) } ?: "10:30") }
+    var soon by remember { mutableStateOf(false) }
+    val time = parseClock(typed)
+    val now = kotlin.time.Clock.System.now()
+    val nowClock = Dates.clock(now.toLocalDateTime(Dates.zone))
+    val past = !soon && time != null && day == 0 && time <= nowClock
+    val instant = when {
+        soon -> now + 5.minutes
+        time == null -> null
+        else -> {
+            val date = kotlinx.datetime.LocalDate.fromEpochDays(today.toEpochDays() + day)
+            val (h, m) = time.split(':').map { it.toInt() }
+            kotlinx.datetime.LocalDateTime(date.year, date.month, date.day, h, m).toInstant(Dates.zone)
+        }
     }
     val readers = remember(project, v.account?.language) { readerZones(store.project(conn, project)?.timezone, v.account?.language) }
     Dialog(onDismiss, tr("Когда опубликовать"), Nets.of(v.network).title, icon = Lucide.CalendarClock, footer = {
-        DialogActions(tr("Сохранить"), onCancel = onDismiss, enabled = !past, onConfirm = {
+        DialogActions(tr("Сохранить"), onCancel = onDismiss, enabled = instant != null && !past, onConfirm = {
+            val instant = (if (soon) kotlin.time.Clock.System.now() + 5.minutes else instant) ?: return@DialogActions
             store.scope.launch {
                 store.client.setSchedule(conn, v.id, instant.toString()).onSuccess {
                     store.changed()
@@ -391,13 +402,25 @@ private fun TimeDialog(conn: String, project: String, v: Variant, onDismiss: () 
         ChipRow {
             (0..6).forEach { d ->
                 val date = kotlinx.datetime.LocalDate.fromEpochDays(today.toEpochDays() + d)
-                Chip(Dates.dayName(date), day == d, { day = d }, Modifier.mark("day:$d"))
+                Chip(Dates.dayName(date), !soon && day == d, { day = d; soon = false }, Modifier.mark("day:$d"))
             }
         }
         Label(tr("Время"))
-        ChipRow { listOf("09:00", "10:30", "12:00", "16:00", "18:00", "20:00").forEach { t -> Chip(t, time == t, { time = t }, Modifier.mark("at:$t")) } }
-        if (past) Text(tr("Это время сегодня уже прошло"), style = Type.caption, color = Kit.colors.destructive)
-        if (readers.isNotEmpty()) {
+        ChipRow {
+            Chip(tr("Как можно скорее"), soon, { soon = true }, Modifier.mark("at:soon"))
+            listOf("09:00", "10:30", "12:00", "16:00", "18:00", "20:00").forEach { t -> Chip(t, !soon && time == t, { typed = t; soon = false }, Modifier.mark("at:$t")) }
+        }
+        Input(
+            if (soon) "" else typed, { typed = it; soon = false }, Modifier.fillMaxWidth().mark("at:custom"),
+            placeholder = tr("Своё время, например 14:45"), isInvalid = !soon && time == null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        when {
+            soon -> Text(tr("Выйдет через 5 минут — до этого публикацию можно отменить"), style = Type.caption, color = Kit.colors.mutedForeground)
+            time == null -> Text(tr("Введите время в виде ЧЧ:ММ"), style = Type.caption, color = Kit.colors.destructive)
+            past -> Text(tr("Это время сегодня уже прошло"), style = Type.caption, color = Kit.colors.destructive)
+        }
+        if (readers.isNotEmpty() && instant != null) {
             Label(tr("Время у читателей"))
             readers.forEach { z ->
                 val t = instant.toLocalDateTime(z.zone)
@@ -408,6 +431,19 @@ private fun TimeDialog(conn: String, project: String, v: Variant, onDismiss: () 
             }
         }
     }
+}
+
+/** "14:45", "14.45", "1445" or "9" typed by hand → "HH:MM"; null when it is not a time of day. */
+private fun parseClock(s: String): String? {
+    val parts = s.trim().split(':', '.', ',', ' ', '-').filter { it.isNotEmpty() }
+    val (h, m) = when {
+        parts.size == 2 -> parts[0].toIntOrNull() to parts[1].takeIf { it.length == 2 }?.toIntOrNull()
+        parts.size == 1 && parts[0].all { it.isDigit() } && parts[0].length in 1..4 ->
+            parts[0].let { d -> if (d.length <= 2) d.toIntOrNull() to 0 else d.dropLast(2).toIntOrNull() to d.takeLast(2).toIntOrNull() }
+        else -> return null
+    }
+    if (h == null || m == null || h !in 0..23 || m !in 0..59) return null
+    return h.toString().padStart(2, '0') + ":" + m.toString().padStart(2, '0')
 }
 
 /** A place where readers live: its IANA zone, a name to show, and the standard UTC offset used where the zone database is missing (the web). */
