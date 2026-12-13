@@ -208,3 +208,42 @@ public data class ReviewEvent(
 
 @Serializable
 public data class SaveRevisionResult(val revision: Revision, val variant: Variant)
+
+/** The variant a new platform is made from. */
+@Serializable
+public data class AdaptSource(
+    val variantId: String,
+    val name: String = "",
+    val language: String? = null,
+    val status: String = "",
+    val format: String = "",
+    val approved: Boolean = false,
+)
+
+/** An edit or a chunk of the publication's other platforms that could go into a new one. */
+@Serializable
+public data class AdaptItem(
+    /** chunk:<id> | edit:<id> */
+    val key: String,
+    val kind: String = "",
+    val title: String = "",
+    val detail: String = "",
+    val from: List<String> = emptyList(),
+    val fromLanguage: String? = null,
+    /** Its text is put into the new platform's language. */
+    val translate: Boolean = false,
+    /** The default: carried over. */
+    val include: Boolean = false,
+    /** Why it is skipped, or a remark on an included one. */
+    val reason: String? = null,
+)
+
+@Serializable
+public data class AdaptPlan(
+    val language: String? = null,
+    val source: AdaptSource? = null,
+    val items: List<AdaptItem> = emptyList(),
+)
+
+@Serializable
+public data class AdaptResult(val taskId: String = "", val variant: Variant)

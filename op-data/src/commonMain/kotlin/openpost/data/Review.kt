@@ -92,6 +92,33 @@ public suspend fun OpClient.addVariant(
     "addVariant", Variant.serializer(), vars("p" to publicationId, "a" to accountId, "c" to content, "t" to title, "m" to mediaIds, "s" to submit, "f" to format),
 )
 
+/** What a new platform would carry over from the publication's other platforms (nothing is created). */
+public suspend fun OpClient.adaptPlan(conn: String, publicationId: String, accountId: String, format: String): Result<AdaptPlan> = query(
+    conn,
+    "query(\$p: ID!, \$a: ID!, \$f: String) { adaptPlan(publicationId: \$p, accountId: \$a, format: \$f) { language source { variantId name language status format approved } items { key kind title detail from fromLanguage translate include reason } } }",
+    "adaptPlan", AdaptPlan.serializer(), vars("p" to publicationId, "a" to accountId, "f" to format),
+)
+
+/**
+ * «+ Площадка» with the agent's rework: a new variant from the closest approved one, and a task with the language,
+ * frame, note and the edits / chunks left on ([include] turns a skipped item on, [exclude] turns an included one off).
+ */
+public suspend fun OpClient.adaptVariant(
+    conn: String,
+    publicationId: String,
+    accountId: String,
+    format: String,
+    translate: Boolean,
+    frame: String?,
+    note: String?,
+    include: List<String>,
+    exclude: List<String>,
+): Result<AdaptResult> = query(
+    conn,
+    "mutation(\$p: ID!, \$a: ID!, \$f: String, \$t: Boolean, \$fr: String, \$n: String, \$i: [String!], \$e: [String!]) { adaptVariant(publicationId: \$p, accountId: \$a, format: \$f, translate: \$t, frame: \$fr, note: \$n, include: \$i, exclude: \$e) { taskId variant { ${Gq.VARIANT} } } }",
+    "adaptVariant", AdaptResult.serializer(), vars("p" to publicationId, "a" to accountId, "f" to format, "t" to translate, "fr" to frame, "n" to note, "i" to include, "e" to exclude),
+)
+
 public suspend fun OpClient.comment(conn: String, variantId: String, text: String): Result<ReviewEvent> = query(
     conn,
     "mutation(\$v: ID!, \$c: String!) { addVariantComment(variantId: \$v, comment: \$c) { ${Gq.EVENT} } }",
