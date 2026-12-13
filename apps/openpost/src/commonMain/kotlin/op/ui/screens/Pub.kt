@@ -58,6 +58,7 @@ import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Link
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.MapPin
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Pencil
@@ -123,6 +124,7 @@ import openpost.data.Publication
 import openpost.data.Revision
 import openpost.data.Variant
 import openpost.data.comment
+import openpost.data.accounts
 import openpost.data.publication
 import openpost.data.retryPublish
 import openpost.data.revokeApproval
@@ -165,6 +167,7 @@ fun PubScreen(r: Route.Pub) {
 @Composable
 private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     val app = LocalApp.current
+    val store = LocalStore.current
     val clipboard = LocalClipboardManager.current
     val phone = compact
     val density = LocalDensity.current
@@ -193,6 +196,9 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
         Top(p.name, listOfNotNull(p.topic?.name, whenText(v.effectiveScheduledAt ?: p.scheduledAt)).joinToString(" · ")) {
             RoundKey(Lucide.Link, tr("Ссылка"), "link") { clipboard.setText(AnnotatedString(shareLink(r.copy(net = v.id)))); app.toast(tr("Ссылка скопирована")) }
         }
+        // Whether some account of the project has no variant here yet: only then «+ Площадка» is offered.
+        val accounts = rememberLoad(r.conn, p.projectId) { store.client.accounts(r.conn, p.projectId) }.value
+        val canAdd = accounts == null || freeAccounts(accounts, p).isNotEmpty()
         // The chosen platform's pill rolls to the middle of the row, so the next ones are in sight.
         val pills = rememberScrollState()
         val spots = remember(p.id) { mutableMapOf<String, Pair<Int, Int>>() }
@@ -216,6 +222,16 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor(x.status)))
                 }
             }
+            // «+ Площадка»: another platform for this publication, as on the site. Hidden when every account already has a variant.
+            if (canAdd) Row(
+                Modifier.mark("add-platform").clip(CircleShape).border(1.dp, Kit.colors.border, CircleShape).background(Kit.colors.card)
+                    .tap { app.go(r.copy(view = "add")) }.padding(start = 10.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Lucide.Plus, null, Modifier.size(16.dp), tint = Kit.colors.mutedForeground)
+                Text(tr("Площадка"), style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium))
+            }
         }
         val errorReason = v.errorReason
         if (v.status == "failed" && errorReason != null) Banner(errorReason, Tone.Danger, Lucide.TriangleAlert, action = tr("Открыть площадку")) {
@@ -234,6 +250,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     if (r.view == "revise" && v.status == "pending_review") ReviseDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
     if (r.view == "decline" && v.status == "pending_review") DeclineDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
     if (r.view == "time") TimeDialog(r.conn, p.projectId, v) { app.go(r.copy(view = null)) }
+    if (r.view == "add") AddPlatformDialog(r, p, v) { app.go(r.copy(view = null)) }
 }
 
 /** The status and the time, the text with its editing, the ways to the media's edits, to the other views, to the task. */

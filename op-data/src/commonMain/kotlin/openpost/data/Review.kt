@@ -73,6 +73,25 @@ public suspend fun OpClient.saveRevision(conn: String, variantId: String, conten
     "saveVariantRevision", SaveRevisionResult.serializer(), vars("v" to variantId, "t" to content, "h" to title, "m" to mediaIds, "n" to note),
 )
 
+/**
+ * «+ Площадка»: another platform for the publication — a new variant, approved on its own. [content] and
+ * [mediaIds] are what the new variant starts with (a copy of the open one, or empty).
+ */
+public suspend fun OpClient.addVariant(
+    conn: String,
+    publicationId: String,
+    accountId: String,
+    content: String,
+    title: String?,
+    mediaIds: List<String>,
+    submit: Boolean,
+    format: String,
+): Result<Variant> = query(
+    conn,
+    "mutation(\$p: ID!, \$a: ID!, \$c: String!, \$t: String, \$m: [ID!], \$s: Boolean, \$f: String) { addVariant(publicationId: \$p, accountId: \$a, content: \$c, title: \$t, mediaIds: \$m, submit: \$s, format: \$f) { ${Gq.VARIANT} } }",
+    "addVariant", Variant.serializer(), vars("p" to publicationId, "a" to accountId, "c" to content, "t" to title, "m" to mediaIds, "s" to submit, "f" to format),
+)
+
 public suspend fun OpClient.comment(conn: String, variantId: String, text: String): Result<ReviewEvent> = query(
     conn,
     "mutation(\$v: ID!, \$c: String!) { addVariantComment(variantId: \$v, comment: \$c) { ${Gq.EVENT} } }",

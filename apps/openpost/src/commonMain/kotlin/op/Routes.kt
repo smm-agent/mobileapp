@@ -30,7 +30,7 @@ sealed interface Route {
     data class Home(override val conn: String, override val project: String) : InProject
     /** The queue. [f]: null | post | video | story; [revise] — the variant whose «На доработку» is open. */
     data class Review(override val conn: String, override val project: String, val f: String? = null, val revise: String? = null) : InProject
-    /** A publication on one platform. [view]: null | preview | history | time | revise | edit. */
+    /** A publication on one platform. [view]: null | preview | history | time | revise | add | edit. */
     data class Pub(override val conn: String, override val project: String, val pub: String, val net: String? = null, val view: String? = null, val v: Int? = null) : InProject
     /** Marks on a variant's picture. */
     data class Marks(override val conn: String, override val project: String, val pub: String, val net: String, val mark: String? = null, val view: String? = null) : InProject
