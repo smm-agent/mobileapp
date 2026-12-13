@@ -17,6 +17,8 @@ class AppState(
     val toasts: Toasts,
     private val onPath: (String) -> Unit,
     private val openEditor: (Route.InProject) -> Unit,
+    /** The host's Settings — language, theme and, in the Android `github` build, «Обновления». */
+    val openAppSettings: () -> Unit = {},
     /** The assistant of a connection, in its own app. */
     val openAssistant: (conn: String) -> Unit = {},
 ) {

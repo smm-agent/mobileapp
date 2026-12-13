@@ -1,5 +1,6 @@
 # The steps every iOS job starts with: a JDK, Gradle, the Kotlin/Native toolchain and the Kotlin
-# framework linked. As in Touch VN (xziy/touch-vn); Superizer comes as the submodule vendor/superizer.
+# framework linked. As in Touch VN (xziy/touch-vn); Superizer comes from GitHub Packages
+# (the workflow's env carries the token).
 name: ios-prepare
 description: Set up Java, Gradle and ~/.konan, link the Kotlin framework for Release on a device
 

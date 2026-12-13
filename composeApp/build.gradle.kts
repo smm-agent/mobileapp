@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig
 
@@ -64,8 +65,27 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.superizer.testing)
         }
+        // Self-update (Superizer `updates`) in the `github` build type alone, so the release build carries
+        // none of its code. Lazily: the build type's Kotlin source set exists only after `android {}`.
+        matching { it.name == "androidGithub" }.configureEach {
+            dependencies { implementation(libs.superizer.updates) }
+        }
     }
 }
+
+/**
+ * The upload key: from the environment (CI, `.github/workflows/android.yml`) or `keystore.properties`
+ * next to this file (git ignores it: storeFile, storePassword, keyAlias, keyPassword). Without it
+ * `release` and `github` build unsigned.
+ */
+val keystoreProperties = file("keystore.properties").takeIf { it.exists() }
+    ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
+
+fun signingValue(env: String, property: String): String? =
+    providers.environmentVariable(env).orNull?.ifEmpty { null }
+        ?: keystoreProperties?.getProperty(property)?.ifEmpty { null }
+
+val keystorePath = signingValue("ANDROID_KEYSTORE_FILE", "storeFile")
 
 android {
     namespace = "app.openpost"
@@ -74,7 +94,9 @@ android {
         applicationId = "app.openpost"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 1
+        // CI sets it (1000 + run number): only ever grows, so every published APK is newer than the
+        // last. The tag `android-<versionCode>` is what installed `github` builds compare. Local builds: 1.
+        versionCode = providers.environmentVariable("ANDROID_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = "0.1.0"
     }
     compileOptions {
@@ -82,4 +104,40 @@ android {
         targetCompatibility = JavaVersion.VERSION_11
     }
     buildFeatures { buildConfig = true }
+
+    signingConfigs {
+        // Declared only when the key is there: a signingConfig whose storeFile is missing fails the build.
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = signingValue("ANDROID_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("ANDROID_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("ANDROID_KEY_PASSWORD", "keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+        // The APK published to GitHub Releases (`android.yml`, tag `android-<versionCode>`) that updates
+        // itself: `release` plus `src/androidGithub` — the code, and the manifest adding
+        // REQUEST_INSTALL_PACKAGES and Superizer's receivers. A build type and not a runtime switch:
+        // Google Play forbids an app it distributes to update itself, so a future Play build (`release`)
+        // must carry neither the permission nor the code. Same applicationId; a phone holding a
+        // Play-signed install has to uninstall once to move to this channel — the app says so.
+        create("github") {
+            initWith(getByName("release"))
+            // Libraries (:op-*, :apps:*, Superizer) have no `github` variant.
+            matchingFallbacks += "release"
+        }
+    }
+
+    sourceSets {
+        // Named explicitly: the Kotlin plugin's `src/androidGithub` path is applied after AGP collects the
+        // variant's manifests, and without this line the APK silently lacks the permission and receivers.
+        getByName("github").manifest.srcFile("src/androidGithub/AndroidManifest.xml")
+    }
 }

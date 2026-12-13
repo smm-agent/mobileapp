@@ -1,0 +1,201 @@
+# The Android APK that updates itself from this repository's releases (Superizer `updates`):
+#
+#   github  the `github` build type (composeApp/build.gradle.kts: `release` + src/androidGithub),
+#           signed with the upload key, verified, published as release `android-<versionCode>` with
+#           two assets — openpost-<versionCode>.apk and update.json. Installed `github` builds read the
+#           releases every 6 hours and offer the newest («Вышла сборка N»).
+#
+# On a push to main that touches the app, or by hand. Runs only when the signing secrets are present;
+# otherwise it says so and stops, green (README.md, Android). The repository must stay public: phones
+# read the releases without a token.
+#
+# No Google Play lane yet. When one comes, it publishes `release` (bundleRelease) in this same run with
+# the same versionCode, after the GitHub release — a Play failure must not hold back the phones that
+# never came from Play. The `github` APK must never reach Play: the last check of «Verify» guards that.
+#
+# Superizer is the release in GitHub Packages (adminization/superizer), read with the run's token.
+name: android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'e2e/**'
+      - 'screens/**'
+      - 'TESTFLIGHT.txt'
+      - 'iosApp/**'
+  workflow_dispatch:
+
+permissions:
+  # write: the run publishes the APK as a GitHub release.
+  contents: write
+  packages: read
+
+env:
+  # Superizer from GitHub Packages (settings.gradle.kts): a token even for a public package.
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  github:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Secrets cannot be read in a job-level `if`, so the check is a step with an output.
+      - name: Are the signing secrets here?
+        id: gate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=""
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            [ -n "${!name:-}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::Android lane skipped — secrets not set:$missing (README.md, Android)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
+
+      # Into RUNNER_TEMP, never the workspace: no artifact upload or cache can pick it up.
+      - name: Install the upload key
+        if: steps.gate.outputs.ready == 'true'
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          path="$RUNNER_TEMP/upload.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$path"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - uses: android-actions/setup-android@v3
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      # Gradle's failure for a wrong password or a missing alias names neither; keytool says which.
+      - name: Does the key open?
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
+        run: |
+          set -euo pipefail
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "The keystore holds alias $ANDROID_KEY_ALIAS."
+
+      # run_number only grows, re-runs of old commits included; 1000 + it leaves codes below 1000 to
+      # builds made by hand. Arithmetic in the shell: GitHub expressions have none.
+      - name: Choose the versionCode
+        if: steps.gate.outputs.ready == 'true'
+        run: echo "ANDROID_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Build the self-updating APK
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :composeApp:assembleGithub --stacktrace
+
+      # update.json is read back from the signed APK, not from the sources: versionCode, versionName,
+      # the asset name, sha256, size, the signing certificate and minSdk (Superizer GithubReleases.kt).
+      - name: Verify the APK and write update.json
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
+          SRC=$(ls composeApp/build/outputs/apk/github/*.apk | head -1)
+          APK="openpost-$ANDROID_VERSION_CODE.apk"
+          mkdir -p dist
+          cp "$SRC" "dist/$APK"
+          "$TOOLS/apksigner" verify --print-certs "dist/$APK" | tee "$RUNNER_TEMP/certs.txt"
+          # The prefix differs between build-tools versions ("Signer #1", "V2 Signer"); all must agree.
+          SIGNER=$(sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)
+          test -n "$SIGNER" || { echo "::error::the APK is not signed"; exit 1; }
+          test "$(printf '%s\n' "$SIGNER" | wc -l)" -eq 1 || { echo "::error::the APK has more than one signer"; exit 1; }
+          "$TOOLS/aapt2" dump badging "dist/$APK" > "$RUNNER_TEMP/badging.txt"
+          head -1 "$RUNNER_TEMP/badging.txt"
+          grep -q "^package: name='app.openpost' versionCode='$ANDROID_VERSION_CODE'" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::the APK is not app.openpost versionCode $ANDROID_VERSION_CODE"; exit 1; }
+          grep -q "REQUEST_INSTALL_PACKAGES" "$RUNNER_TEMP/badging.txt" \
+            || { echo "::error::the github APK lacks REQUEST_INSTALL_PACKAGES — the self-update manifest was not merged"; exit 1; }
+          "$TOOLS/aapt2" dump xmltree --file AndroidManifest.xml "dist/$APK" > "$RUNNER_TEMP/manifest.txt"
+          for r in InstallResultReceiver UpdatedReceiver; do
+            grep -q "cx.m42.superizer.updates.$r" "$RUNNER_TEMP/manifest.txt" \
+              || { echo "::error::the github APK lacks the receiver $r"; exit 1; }
+          done
+          MINSDK=$(sed -n "s/^minSdkVersion:'\([0-9]*\)'/\1/p" "$RUNNER_TEMP/badging.txt")
+          VERSION_NAME=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/badging.txt")
+          python3 - "dist/$APK" "$SIGNER" "$MINSDK" "$VERSION_NAME" <<'PY'
+          import hashlib, json, os, sys
+          path, signer, minsdk, name = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          json.dump({
+              "versionCode": int(os.environ["ANDROID_VERSION_CODE"]), "versionName": name,
+              "apk": os.path.basename(path), "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+              "size": os.path.getsize(path), "signer": signer, "minSdk": minsdk,
+          }, open("dist/update.json", "w"), indent=2)
+          PY
+          cat dist/update.json
+          # The store build must be clean of all this: one wrong source set would put the permission there.
+          ./gradlew -q :composeApp:processReleaseMainManifest
+          if grep -q REQUEST_INSTALL_PACKAGES composeApp/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml; then
+            echo "::error::the release build carries REQUEST_INSTALL_PACKAGES"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          name: android-${{ env.ANDROID_VERSION_CODE }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      # A re-run of the same run_number replaces the assets instead of failing on the existing tag.
+      - name: Publish the APK to GitHub Releases
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="android-$ANDROID_VERSION_CODE"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/update.json --clobber
+          else
+            {
+              git log -1 --format='%s' "$GITHUB_SHA"
+              echo
+              echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID · commit ${GITHUB_SHA::7}"
+            } > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" dist/*.apk dist/update.json \
+              --target "$GITHUB_SHA" \
+              --title "OpenPost Android $ANDROID_VERSION_CODE" \
+              --notes-file "$RUNNER_TEMP/notes.md"
+          fi

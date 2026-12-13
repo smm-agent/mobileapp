@@ -10,8 +10,9 @@ androidTargetSdk = "36"
 kotlinxBrowser = "0.5.0"
 kotlinxCoroutines = "1.10.2"
 kotlinxSerializationJson = "1.9.0"
-# Superizer 0.12.0 comes from the `superizer` link (settings.gradle.kts); not published yet.
-superizer = "0.12.0"
+# Superizer from GitHub Packages (settings.gradle.kts); 0.14.0 brings the start app, the return to the
+# opener and browser back that OpenPost's navigation needs, 0.13.0 the self-update (`updates`).
+superizer = "0.14.0"
 ktor = "3.4.0"
 coil = "3.5.0"
 media3 = "1.8.0"
@@ -46,6 +47,8 @@ superizer-ui = { module = "cx.m42.superizer:ui", version.ref = "superizer" }
 superizer-ui-kit = { module = "cx.m42.superizer:ui-kit", version.ref = "superizer" }
 superizer-host = { module = "cx.m42.superizer:host", version.ref = "superizer" }
 superizer-testing = { module = "cx.m42.superizer:testing", version.ref = "superizer" }
+# Self-update from GitHub Releases — the `github` build type only (composeApp/build.gradle.kts).
+superizer-updates = { module = "cx.m42.superizer:updates", version.ref = "superizer" }
 
 [plugins]
 kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

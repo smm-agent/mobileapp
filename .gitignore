@@ -8,6 +8,8 @@ local.properties
 kotlin-js-store/
 *.jks
 *.keystore
+# Android upload key settings (composeApp/build.gradle.kts)
+keystore.properties
 # The Superizer checkout linked in for the composite build (settings.gradle.kts)
 /superizer
 __pycache__/

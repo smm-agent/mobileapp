@@ -11,7 +11,7 @@
 # Before every upload TESTFLIGHT.txt is cleared and written anew, in Russian: what changed since the
 # previous TestFlight build. Without that the lane stops («Are the TestFlight notes new?»).
 #
-# Superizer is the submodule vendor/superizer (public, adminization/superizer); checkout brings it.
+# Superizer is the release in GitHub Packages (adminization/superizer), read with the run's token.
 name: ios
 
 on:
@@ -28,6 +28,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 # An upload is never cancelled: a push to main waits for the build before it.
 concurrency:
@@ -35,6 +36,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Superizer from GitHub Packages (settings.gradle.kts): a token even for a public package.
+  ORG_GRADLE_PROJECT_SuperizerPackagesUsername: ${{ github.actor }}
+  ORG_GRADLE_PROJECT_SuperizerPackagesPassword: ${{ secrets.SUPERIZER_PACKAGES_TOKEN || secrets.GITHUB_TOKEN }}
   # Compose Multiplatform 1.11.1 references UIViewLayoutRegion, an iOS 26 class, behind an
   # availability check; an older SDK's linker has to be told to leave it undefined.
   OTHER_LDFLAGS: '$(inherited) -Wl,-U,_OBJC_CLASS_$_UIViewLayoutRegion'
@@ -53,7 +57,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          submodules: recursive
           fetch-depth: 0   # the notes check compares TESTFLIGHT.txt with the previous tip
 
       # Secrets cannot be read in a job-level `if`, so the check is a step with an output. Missing

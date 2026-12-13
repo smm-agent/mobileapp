@@ -29,6 +29,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import openpost.data.SessionStore
+import openpost.shell.update.SelfUpdate
+import openpost.shell.update.createSelfUpdate
 
 /** OpenPost on Android: one activity drawing the shell; links arrive as intents. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -43,9 +45,20 @@ class MainActivity : FragmentActivity() {
         initPrefs(this)
         AndroidHost.init(this)
         val host = Holder.host(applicationContext)
+        val updates = Holder.updates(applicationContext)
         deliver(intent)
         // Test tags as resource ids, so a walk on a device finds elements (`adb shell uiautomator dump`).
-        setContent { Box(Modifier.semantics { testTagsAsResourceId = true }) { OpenPostShell(host) } }
+        setContent {
+            Box(Modifier.semantics { testTagsAsResourceId = true }) {
+                OpenPostShell(host, overlay = updates?.let { update -> { langTag -> update.Overlay(langTag) } })
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The `github` build: the periodic look at GitHub Releases, and the return from «install unknown apps».
+        Holder.updates(applicationContext)?.onForeground()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -61,12 +74,22 @@ class MainActivity : FragmentActivity() {
     /** One host per process, not per activity: a rotation must not rebuild every app. */
     private object Holder {
         private var host: OpenPostHost? = null
+        private var updates: SelfUpdate? = null
+        private var updatesMade = false
+
+        /** Null outside the `github` build type. */
+        fun updates(app: Context): SelfUpdate? {
+            if (!updatesMade) { updates = createSelfUpdate(app); updatesMade = true }
+            return updates
+        }
+
         fun host(app: Context): OpenPostHost = host ?: OpenPostHost(
             CoroutineScope(SupervisorJob() + Dispatchers.Main),
             AndroidSessionStore(app),
             "Android · " + Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL,
             "android",
             debug = BuildConfig.DEBUG,
+            platformSections = listOfNotNull(updates(app)?.section),
         ).also { host = it }
     }
 }

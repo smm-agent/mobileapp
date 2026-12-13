@@ -1,12 +1,21 @@
 package openpost.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import cx.m42.superizer.HostSection
 import cx.m42.superizer.LanguageOption
 import cx.m42.superizer.Superizer
 import cx.m42.superizer.SuperizerContract
 import cx.m42.superizer.host.build
 import cx.m42.superizer.host.platform.currentPlatform
+import cx.m42.superizer.kit.KitAccent
+import cx.m42.superizer.kit.kitTypography
 import cx.m42.superizer.runtime.HostInfo
+import cx.m42.superizer.ui.shell.HostTheme
 import cx.m42.superizer.ui.shell.SuperizerShell
 import kotlinx.coroutines.CoroutineScope
 import op.OpenPostApp
@@ -34,6 +43,8 @@ class OpenPostHost(
     platform: String,
     debug: Boolean,
     http: io.ktor.client.HttpClient = opHttpClient(),
+    /** Sections of Settings only this platform's build has — Android's `github` build: «Обновления». */
+    platformSections: List<HostSection> = emptyList(),
 ) {
     val session: Session = Session(store, MobileApi(http), deviceName, platform)
     val client: OpClient = OpClient(session, http)
@@ -51,6 +62,7 @@ class OpenPostHost(
         reopenLastApp()
         service(OpSession.Key, session as OpSession)
         service(OpClient.Key, client)
+        platformSections.forEach { hostSection(it) }
     }
 
     /** A link from outside — `openpost://app/…` or the web's QR `openpost://connect?…` — by whatever door it came. */
@@ -62,5 +74,19 @@ class OpenPostHost(
     }
 }
 
+/**
+ * The shell, and the platform's [overlay] above every screen (Android's «Вышла сборка N»): drawn in the
+ * shell's theme, without which the kit's dialog has no colours.
+ */
 @Composable
-fun OpenPostShell(host: OpenPostHost) = SuperizerShell(host.superizer)
+fun OpenPostShell(host: OpenPostHost, overlay: (@Composable (langTag: String) -> Unit)? = null) {
+    if (overlay == null) return SuperizerShell(host.superizer)
+    Box(Modifier.fillMaxSize()) {
+        SuperizerShell(host.superizer)
+        val settings = host.superizer.settings
+        val langTag by settings.langTag.collectAsState()
+        val theme by settings.theme.collectAsState()
+        val accent by settings.accent.collectAsState()
+        HostTheme(theme, KitAccent.byId(accent) ?: KitAccent.Graphite, kitTypography()) { overlay(langTag) }
+    }
+}

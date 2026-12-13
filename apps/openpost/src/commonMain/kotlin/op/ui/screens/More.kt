@@ -32,6 +32,7 @@ import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Tags
 import com.composables.icons.lucide.User
@@ -124,6 +125,10 @@ fun MoreScreen(r: Route.More) {
             item("settings", tr("Настройки проекта"), Lucide.Settings, section("settings"))
             item("profile", tr("Профиль"), Lucide.User, section("profile"))
             item("connections", tr("Мои подключения"), Lucide.QrCode, Route.Connections())
+            Line(
+                tr("Настройки приложения"), Modifier.mark("more:app-settings"), chevron = true,
+                leading = { Icon(Lucide.Smartphone, null, size = 20.dp) }, onClick = app.openAppSettings,
+            )
         }
     }
 }

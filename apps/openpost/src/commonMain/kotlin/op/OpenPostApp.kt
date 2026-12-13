@@ -74,6 +74,7 @@ internal class OpenPostInstance(
         toasts = toasts,
         onPath = { remember() },
         openEditor = ::openEditor,
+        openAppSettings = { runtime.navigation.openSettings() },
         openAssistant = ::openAssistant,
     )
 

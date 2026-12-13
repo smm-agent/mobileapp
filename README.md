@@ -1,13 +1,15 @@
 # OpenPost — приложение на Superizer
 
-Android и wasm. Superizer с навигацией OpenPost подключён подмодулем `vendor/superizer`
-(ветка `openpost-nav-on-0.12.0` в https://github.com/adminization/superizer), поэтому клонировать так:
+Android, iOS и wasm. Superizer — опубликованный релиз из GitHub Packages
+(https://github.com/adminization/superizer, версия в `gradle/libs.versions.toml`). GitHub Packages требует
+токен даже для чтения публичного пакета: токен с `read:packages` в `~/.gradle/gradle.properties`:
 
-```bash
-git clone --recursive https://github.com/smm-agent/mobileapp.git
+```properties
+SuperizerPackagesUsername=<логин GitHub>
+SuperizerPackagesPassword=<токен>
 ```
 
-Другой checkout Superizer можно подставить ссылкой `superizer` в корне или переменной `SUPERIZER_DIR`.
+Собрать с локальным checkout Superizer вместо релиза: `SUPERIZER_DIR=/путь/к/superizer ./gradlew …`.
 
 Сервер для приложения (ветка `mobile-app` репозитория openpost) пока не опубликован.
 Что сделано и чем проверено — `PROGRESS.md`.
@@ -23,7 +25,6 @@ apps/video-editor/   правки по видео
 apps/photo-editor/   метки на картинке
 apps/assistant/      чат с агентом сервера (ассистент adminizer)
 e2e/              проходы в браузере (Playwright) и на эмуляторе (adb)
-vendor/superizer  Superizer, подмодуль (ветка openpost-nav-on-0.12.0)
 ```
 
 ## Сервер (локальный, тестовые данные)
@@ -97,6 +98,30 @@ adb reverse tcp:17280 tcp:17280 && adb reverse tcp:17281 tcp:17281   # localhost
 
 В браузере ссылка передаётся как `?link=<openpost://…, percent-encoded>`. `conn` — локальный id устройства; если он
 неизвестен, подключение находится по id проекта.
+
+## Android: APK с GitHub, обновляется сам
+
+Сборка `github` (`release` + `composeApp/src/androidGithub`) раз в 6 часов на выходе на передний план смотрит
+релизы этого репозитория, берёт новейший `android-<versionCode>` с `update.json` и предлагает «Вышла сборка N».
+В Настройках — раздел «Обновления». Механизм — Superizer `updates` (с 0.13.0, `docs/05-host-api.md` §Updates).
+`release` и `debug` его не содержат ни кодом, ни разрешением `REQUEST_INSTALL_PACKAGES` (будущая сборка
+для Google Play: Play запрещает обновляться мимо него).
+
+- CI: `.github/workflows/android.yml` — на push в `main` (и вручную) собирает `assembleGithub`, проверяет подпись,
+  пакет, versionCode, ресиверы, пишет `update.json` из самого APK и публикует релиз
+  `android-<1000 + run_number>` (`openpost-<N>.apk` + `update.json`). Падает, если разрешение попало в `release`.
+- Секреты репозитория: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
+  `ANDROID_KEY_PASSWORD`. Без них workflow зелёный и ничего не публикует.
+- **Ключ подписи — навсегда.** Обновление ставится, только если подпись APK совпадает с установленной; потеря или
+  смена ключа = все переустанавливают приложение один раз. Установку из Play (переподписана Google) GitHub-APK
+  поверх не обновит — приложение так и скажет.
+- Репозиторий должен оставаться публичным: релизы читаются без токена.
+- Локально: `composeApp/keystore.properties` (в `.gitignore`: storeFile, storePassword, keyAlias, keyPassword) или те же
+  переменные `ANDROID_KEYSTORE_FILE`…; `./gradlew :composeApp:assembleGithub`. Проверка:
+  `aapt2 dump badging <apk> | grep INSTALL_PACKAGES` — есть в `github`, нет в `release`.
+- На телефоне: поставить APK из релиза, выпустить следующую сборку (push в `main`), открыть приложение — диалог;
+  или Настройки → «Обновления» → «Проверить обновления». Не предлагает — есть ли `update.json` в релизе, не
+  draft/prerelease ли он, совпадает ли тег с `versionCode`, не нажимали ли «Позже» для этой сборки.
 
 ## iOS
 
