@@ -34,6 +34,8 @@ public data class Task(
     val progress: TaskProgress? = null,
     val lastActivityAt: String? = null,
     val openQuestionCount: Int = 0,
+    /** What the task is about (only in the list query): platform, format, text, media for the card. */
+    val variant: Variant? = null,
 )
 
 @Serializable

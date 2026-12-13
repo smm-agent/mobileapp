@@ -5,12 +5,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import openpost.data.Variant
+import op.ui.kit.VariantStatus
+import op.ui.kit.RemoteImage
+import com.composables.icons.lucide.Play
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,7 +123,7 @@ fun TasksScreen(r: Route.Tasks) {
         Seg(listOf("list" to tr("Список"), "board" to tr("Доска")), r.view ?: "list", { app.go(r.copy(view = it.takeIf { v -> v == "board" })) })
         UnsentPanel(r)
         Loads(l) { page ->
-            val all = page.items
+            val all = page.items.sortedByDescending { it.createdAt }
             if (r.view == "board") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     listOf("pending", "claimed", "done", "failed").forEach { status ->
@@ -133,24 +144,66 @@ fun TasksScreen(r: Route.Tasks) {
                         Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key) })
                     }
                 }
-                val list = all.filter { matches(it, r.f) }
+                // Newest first: the list was the server's order, oldest on top.
+                val list = all.filter { matches(it, r.f) }.sortedByDescending { it.createdAt }
                 if (list.isEmpty()) EmptyState(Lucide.ClipboardCheck, tr("Заданий нет"), tr("Здесь появятся задания агентов"))
                 else Panel(flush = true, gap = 0.dp) {
+                    val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
                     list.forEachIndexed { i, t ->
                         if (i > 0) RowLine(inset = 16.dp)
-                        Column(Modifier.fillMaxWidth().mark("task:${t.id}").opTap { app.go(Route.Task(r.conn, r.project, t.id)) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(t.title, Modifier.weight(1f), style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (t.openQuestionCount > 0) Icon(Lucide.MessageCircle, tr("Вопрос агента"), size = 16.dp, tint = Tone.Warn.color())
-                                TaskPill(t.status, asking = t.openQuestionCount > 0)
-                            }
-                            Text(listOfNotNull(taskType(t.type), t.workerName, t.progress?.percent?.let { "$it%" }).joinToString(" · "), style = Type.caption, color = Kit.colors.mutedForeground)
-                            if (t.status == "claimed") t.progress?.percent?.let { Progress(it / 100f, Tone.Brand.color()) }
-                        }
+                        TaskCard(r.conn, t, now, Modifier.mark("task:${t.id}").opTap { app.go(Route.Task(r.conn, r.project, t.id)) })
                     }
                 }
             }
         }
+    }
+}
+
+/** A task in the list: a 65×65 picture of what is inside, the title, the platform and format, the text, who and when. */
+@Composable
+private fun TaskCard(conn: String, t: Task, now: Long, modifier: Modifier) {
+    val v = t.variant
+    val net = v?.network?.takeIf { it.isNotBlank() }
+    Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        TaskThumb(conn, v, t.type)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(taskType(t.type), Modifier.weight(1f), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (t.openQuestionCount > 0) Icon(Lucide.MessageCircle, tr("Вопрос агента"), size = 16.dp, tint = Tone.Warn.color())
+                TaskPill(t.status, asking = t.openQuestionCount > 0)
+            }
+            Text(v?.publication?.name?.takeIf { it.isNotBlank() } ?: t.title, style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (v != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (net != null) NetBadge(net, 16.dp)
+                    Text(
+                        listOfNotNull(v.account?.name?.takeIf { it.isNotBlank() } ?: net?.let { Nets.of(it).title }, v.format.takeIf { it.isNotBlank() }?.let { formatLabel(it) }, VariantStatus.label(v.status).takeIf { v.status.isNotBlank() }).joinToString(" · "),
+                        style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (v.content.isNotBlank()) Text(v.content.trim().replace('\n', ' '), style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                listOfNotNull(t.workerName, t.progress?.percent?.let { "$it%" }, ago(t.createdAt, now).takeIf { it.isNotBlank() }).joinToString(" · "),
+                style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (t.status == "claimed") t.progress?.percent?.let { Progress(it / 100f, Tone.Brand.color()) }
+        }
+    }
+}
+
+/** 65×65: the first picture or a frame of the video (with ▶); without media — the platform's colour with its mark, or the task's type icon. */
+@Composable
+private fun TaskThumb(conn: String, v: Variant?, type: String) {
+    val media = v?.media?.firstOrNull()
+    Box(Modifier.size(65.dp).clip(RoundedCornerShape(12.dp)).background(Kit.colors.muted), contentAlignment = Alignment.Center) {
+        if (media != null) {
+            RemoteImage(conn, media.previewUrl ?: media.url.takeIf { media.isImage }, Modifier.fillMaxSize())
+            if (media.isVideo) Box(Modifier.size(24.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                Icon(Lucide.Play, null, size = 12.dp, tint = Color.White)
+            }
+        } else if (v != null && v.network.isNotBlank()) NetBadge(v.network, 36.dp)
+        else Icon(if (type == "manual") Lucide.MessageCircle else Lucide.ClipboardCheck, null, size = 24.dp, tint = Kit.colors.mutedForeground)
     }
 }
 

@@ -25,7 +25,7 @@ public suspend fun OpClient.run(conn: String, document: String, variables: JsonO
 
 // ── tasks and the agents' questions ──
 public suspend fun OpClient.tasks(conn: String, project: String, status: List<String>? = null, limit: Int = 100): Result<TaskPage> = query(
-    conn, "query(\$f: TaskFilterInput) { tasks(filter: \$f) { total items { $TASK } } }", "tasks", TaskPage.serializer(),
+    conn, "query(\$f: TaskFilterInput) { tasks(filter: \$f) { total items { $TASK variant { id publicationId publication { id name projectId } account { id name socialNetwork } status format content media { id kind mimeType url previewUrl av { durationSec } } } } } }", "tasks", TaskPage.serializer(),
     vars("f" to vars(*listOfNotNull("projectId" to project, status?.let { "status" to it }, "limit" to limit).toTypedArray())),
 )
 
