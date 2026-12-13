@@ -475,6 +475,8 @@ val En: Map<String, String> = mapOf(
     "Например: пост о новой оплате по QR, с примером из практики" to "For example: a post about the new QR payment, with a practical example",
     "Например: сервер агентов" to "For example: agent server",
     "Настройки проекта" to "Project settings",
+    "Основа: вариант «{0}»{1}." to "Based on: the «{0}» variant{1}.",
+    ", утверждённая версия" to ", approved version",
     "Настройки приложения" to "App settings",
     "Настройки сохранены" to "Settings saved",
     "Настройки уведомлений" to "Notification settings",

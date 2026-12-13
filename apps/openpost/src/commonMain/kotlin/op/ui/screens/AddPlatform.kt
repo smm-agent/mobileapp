@@ -43,6 +43,7 @@ import op.ui.parts.Label
 import op.ui.parts.NetBadge
 import openpost.data.Account
 import openpost.data.Publication
+import openpost.data.Revision
 import openpost.data.Variant
 import openpost.data.accounts
 import openpost.data.addVariant
@@ -97,13 +98,36 @@ internal fun startFormat(account: Account?, openFormat: String): String {
     return openFormat.takeIf { it in formats } ?: formats.first()
 }
 
+private val APPROVED = setOf("approved", "scheduled", "published")
+
+/**
+ * The variant a new platform is made from: the closest one that was already approved — same language and the same
+ * format first (a reformat of a signed-off version carries its edits and chunks, a bare draft does not). Nothing
+ * approved → the open variant.
+ */
+internal fun pickSource(variants: List<Variant>, open: Variant, language: String?, format: String): Variant {
+    fun score(c: Variant): Int =
+        (if (c.status in APPROVED) 4 else 0) +
+            (if (language != null && c.account?.language == language) 2 else 0) +
+            (if (c.format == format) 1 else 0)
+    val all = (variants + open).distinctBy { it.id }
+    val best = all.maxWithOrNull(compareBy<Variant>({ score(it) }, { if (it.id == open.id) 1 else 0 })) ?: open
+    return if (best.status in APPROVED || best.id == open.id) best else open
+}
+
+/** The version of a variant that was signed off (else its current one): text, title, media. */
+internal fun versionOf(v: Variant): Revision? =
+    v.revisions.firstOrNull { it.id == v.approvedRevisionId }
+        ?: v.revisions.firstOrNull { it.id == v.currentRevisionId }
+        ?: v.revisions.maxByOrNull { it.number }
+
 /**
  * «+ Площадка»: another platform for the publication — a new variant that is approved on its own. It can start as
  * a copy of the open one, be sent for review at once, and be given to the agent to translate, to remake into
  * another frame, or to follow the person's note. A view of the publication's route, so it has its own link.
  */
 @Composable
-fun AddPlatformDialog(r: Route.Pub, p: Publication, v: Variant, onDismiss: () -> Unit) {
+fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val store = LocalStore.current
     val l = rememberLoad(r.conn, p.projectId) { store.client.accounts(r.conn, p.projectId) }
@@ -112,8 +136,10 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, v: Variant, onDismiss: () ->
     val account = free.firstOrNull { it.id == chosen } ?: free.firstOrNull()
     val formats = account?.formats.orEmpty().ifEmpty { listOf("post") }
     var pickedFormat by remember(account?.id) { mutableStateOf<String?>(null) }
-    val format = pickedFormat?.takeIf { it in formats } ?: startFormat(account, v.format)
+    val format = pickedFormat?.takeIf { it in formats } ?: startFormat(account, open.format)
     val language = account?.language?.takeIf { it.isNotBlank() }
+    // The base is the closest approved variant (language, format), not just the open one.
+    val v = pickSource(p.variants, open, language, format)
     var copy by remember { mutableStateOf(true) }
     var submit by remember { mutableStateOf(false) }
     // On by default when the platform speaks another language than the open one.
@@ -122,8 +148,8 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, v: Variant, onDismiss: () ->
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
 
-    // What the new variant starts from: the open variant's current version.
-    val rev = v.revisions.firstOrNull { it.id == v.currentRevisionId } ?: v.revisions.maxByOrNull { it.number }
+    // What the new variant starts from: the base variant's signed-off version.
+    val rev = versionOf(v)
     val text = rev?.content ?: v.content
     val title = rev?.title?.takeIf { it.isNotBlank() }
     val mediaIds = rev?.mediaIds ?: v.mediaIds
@@ -193,6 +219,10 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, v: Variant, onDismiss: () ->
                 Chip(tr("Сразу на согласование"), submit || task != null, { submit = !submit }, Modifier.mark("add-submit"))
                 if (language != null) Chip(tr("Адаптировать на язык: {0}", tr(languageName(language))), adapt, { adapt = !adapt }, Modifier.mark("add-adapt"))
             }
+            Text(
+                tr("Основа: вариант «{0}»{1}.", sourceName, if (v.status in APPROVED) tr(", утверждённая версия") else ""),
+                style = Type.caption, color = Kit.colors.mutedForeground, modifier = Modifier.mark("add-source"),
+            )
             if (language == null) Text(tr("У площадки не указан язык — задайте его на странице «Площадки»."), style = Type.caption, color = Kit.colors.mutedForeground)
             if (hasMedia) {
                 Label(tr("Переделать кадр"))
