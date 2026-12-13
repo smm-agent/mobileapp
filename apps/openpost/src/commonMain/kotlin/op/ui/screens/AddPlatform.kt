@@ -184,7 +184,7 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
                     }
                 }
             }
-            if (formats.size > 1) {
+            if (formats.isNotEmpty()) {
                 Label(tr("Формат"))
                 ChipRow { formats.forEach { f -> Chip(formatLabel(f), f == format, { pickedFormat = f }, Modifier.mark("add-format:$f")) } }
             }
