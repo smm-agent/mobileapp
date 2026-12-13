@@ -134,7 +134,9 @@ import openpost.data.setSchedule
 import openpost.data.submit
 
 private fun Variant.isVideo() = video != null || format == "short" || format == "video" || format == "video_note"
-private fun Variant.tall() = isVideo() || format == "story"
+/** Вертикальный ролик на весь экран. Видео в «посте» Threads, Bluesky, Hacker News и dev.to — вложение ленты, а не ролик. */
+private fun Variant.tall() = format == "story" || format == "short" || format == "video" || format == "video_note" ||
+    (video != null && format != "article" && network !in setOf("threads", "bluesky", "hackernews", "devto"))
 private fun Variant.picture() = media.firstOrNull { it.isImage }
 
 /** The link that opens this very screen in OpenPost: `openpost://app/openpost/open?at=…`. */
@@ -505,7 +507,7 @@ private fun readerZones(projectZone: String?, language: String?): List<ReaderZon
 
 /** A variant's text with its formatting (`<b>`, `<i>`, …) and links that open on tap — see [richText]. */
 @Composable
-private fun PostText(v: Variant, modifier: Modifier = Modifier, style: TextStyle, color: Color, link: Color, maxLines: Int = Int.MAX_VALUE) {
+internal fun PostText(v: Variant, modifier: Modifier = Modifier, style: TextStyle, color: Color, link: Color, maxLines: Int = Int.MAX_VALUE) {
     val text = remember(v.content, v.network, link) { richText(v.content, v.network, link) }
     BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
 }
@@ -536,6 +538,13 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                 if (d != null) Text("${d.toInt() / 60}:${(d.toInt() % 60).toString().padStart(2, '0')} · " + formatLabel(v.format), style = Type.caption, color = Color.White.copy(alpha = 0.8f))
             }
         }
+        v.format == "article" -> ArticlePreview(conn, v, project, net, modifier)
+        net.id == "threads" -> ThreadsPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
+        net.id == "bluesky" -> BlueskyPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
+        net.id == "instagram" -> InstagramPreview(conn, v, project, modifier)
+        net.id == "facebook" -> FacebookPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
+        net.id == "hackernews" -> HackerNewsPreview(v, project, modifier)
+        net.id == "devto" -> ArticlePreview(conn, v, project, net, modifier)
         net.id == "telegram" -> Box(modifier.clip(shape).background(Brush.verticalGradient(listOf(Color(0xFFCFE3F1), Color(0xFFB9D7C4)))).padding(12.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)) {
                 if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(170.dp))

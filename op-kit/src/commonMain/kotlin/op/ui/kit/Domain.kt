@@ -42,7 +42,8 @@ object Nets {
         NetInfo("discord", "Discord", Color(0xFF5865F2), "dc"),
         NetInfo("tenchat", "TenChat", Color(0xFFE4312B), "tc"),
     )
-    private val byId = known.associateBy { it.id }
+    /** Площадки из приложения (с русскими названиями) главнее, остальные берутся из каталога сайта — [SITE_NETS]. */
+    private val byId = SITE_NETS.associateBy { it.id } + known.associateBy { it.id }
 
     fun of(id: String?): NetInfo = byId[id ?: ""] ?: NetInfo(id.orEmpty(), id.orEmpty().replace('_', ' ').replaceFirstChar { it.uppercase() }, Color(0xFF64748B), id.orEmpty().take(2))
 }
@@ -74,13 +75,16 @@ object VariantStatus {
     }
 }
 
-/** Formats: `post | short | video | story | video_note`. */
+/** Formats: `post | short | video | story | video_note | article | link | thread`. */
 fun formatLabel(f: String): String = when (f) {
     "post" -> tr("Пост")
     "short" -> tr("Шортс")
     "video" -> tr("Видео")
     "story" -> tr("Сторис")
     "video_note" -> tr("Кружок")
+    "article" -> tr("Статья")
+    "link" -> tr("Ссылка")
+    "thread" -> tr("Цепочка")
     else -> f
 }
 

@@ -1,5 +1,6 @@
 package op.ui.parts
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,12 +15,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -34,6 +40,7 @@ import com.composables.icons.lucide.Youtube
 import cx.m42.superizer.kit.Icon
 import cx.m42.superizer.kit.Kit
 import cx.m42.superizer.kit.Text
+import op.ui.kit.NET_GLYPHS
 import op.ui.kit.NetInfo
 import op.theme.Type
 
@@ -54,14 +61,20 @@ fun NetBadge(net: NetInfo, size: Dp = 28.dp, modifier: Modifier = Modifier) {
     val shape = if (net.id == "youtube") RoundedCornerShape(size * 0.28f) else CircleShape
     val fill = if (net.id == "instagram") Brush.linearGradient(listOf(Color(0xFFFEDA75), Color(0xFFD62976), Color(0xFF4F5BD5))) else Brush.linearGradient(listOf(net.color, net.color))
     Box(modifier.size(size).clip(shape).background(fill), contentAlignment = Alignment.Center) {
-        val icon: ImageVector? = when (net.id) {
+        val glyph = NET_GLYPHS[net.id]
+        val icon: ImageVector? = if (glyph != null) null else when (net.id) {
             "telegram" -> Lucide.Send
             "instagram" -> Lucide.Instagram
             "youtube" -> Lucide.Youtube
             "twogis", "yandex_maps", "google_business" -> Lucide.MapPin
             else -> null
         }
-        if (icon != null) Icon(icon, null, size = size * 0.55f, tint = Color.White)
+        if (glyph != null) {
+            // Фирменный значок площадки (контур 24×24) на её цвете; светлый фон — тёмный значок.
+            val path = remember(glyph.path) { PathParser().parsePathString(glyph.path).toPath() }
+            val ink = if (net.color.luminance() > 0.6f) Color(0xFF111111) else Color.White
+            Canvas(Modifier.size(size * 0.56f)) { scale(this.size.width / 24f, pivot = Offset.Zero) { drawPath(path, ink) } }
+        } else if (icon != null) Icon(icon, null, size = size * 0.55f, tint = Color.White)
         else Text(
             when (net.id) { "vk" -> "VK"; "dzen" -> "Д"; "tiktok" -> "♪"; else -> net.glyph.uppercase() },
             style = Type.caption.copy(fontWeight = FontWeight.Bold, fontSize = TextUnit(size.value * 0.36f, TextUnitType.Sp)),
