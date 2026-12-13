@@ -39,10 +39,25 @@ public suspend fun OpClient.approve(conn: String, variantId: String, expectedRev
     "approveVariant", Variant.serializer(), vars("v" to variantId, "r" to expectedRevisionId, "c" to comment),
 )
 
-public suspend fun OpClient.requestChanges(conn: String, variantId: String, comment: String): Result<Variant> = query(
+/** [allPlatforms]: the shared edits also go to the other platforms with the same video; by default only this variant. */
+public suspend fun OpClient.requestChanges(conn: String, variantId: String, comment: String, allPlatforms: Boolean = false): Result<Variant> = query(
     conn,
-    "mutation(\$v: ID!, \$c: String) { requestChanges(variantId: \$v, comment: \$c) { ${Gq.VARIANT} } }",
-    "requestChanges", Variant.serializer(), vars("v" to variantId, "c" to comment),
+    "mutation(\$v: ID!, \$c: String, \$a: Boolean) { requestChanges(variantId: \$v, comment: \$c, allPlatforms: \$a) { ${Gq.VARIANT} } }",
+    "requestChanges", Variant.serializer(), vars("v" to variantId, "c" to comment, "a" to allPlatforms),
+)
+
+/** «Отправить правки» for several variants at once (the task list): each one's open edits become its revise task. */
+public suspend fun OpClient.sendEdits(conn: String, variantIds: List<String>, comment: String? = null, allPlatforms: Boolean = false): Result<Unit> = run(
+    conn,
+    "mutation(\$v: [ID!]!, \$c: String, \$a: Boolean) { sendEdits(variantIds: \$v, comment: \$c, allPlatforms: \$a) { id } }",
+    vars("v" to variantIds, "c" to comment, "a" to allPlatforms),
+)
+
+/** Variants of the project waiting for review with edits placed but not sent yet. */
+public suspend fun OpClient.unsentEdits(conn: String, project: String): Result<List<UnsentEdits>> = query(
+    conn,
+    "query(\$p: ID!) { unsentEdits(projectId: \$p) { variantId publicationId publicationName accountName socialNetwork count } }",
+    "unsentEdits", kotlinx.serialization.builtins.ListSerializer(UnsentEdits.serializer()), vars("p" to project),
 )
 
 public suspend fun OpClient.reject(conn: String, variantId: String, comment: String? = null, redo: Boolean = false): Result<Variant> = query(
@@ -51,12 +66,17 @@ public suspend fun OpClient.reject(conn: String, variantId: String, comment: Str
     "rejectVariant", Variant.serializer(), vars("v" to variantId, "c" to comment, "r" to redo),
 )
 
-/** How many edits (video notes, marks) of the variant are still open: not handled by the agent yet. */
-public suspend fun OpClient.openNoteCount(conn: String, variantId: String): Result<Int> = query(
+/** Edits of a variant: [open] not handled by the agent yet, of them [unsent] not handed to it at all. */
+public data class NoteCounts(val open: Int, val unsent: Int)
+
+public suspend fun OpClient.noteCounts(conn: String, variantId: String): Result<NoteCounts> = query(
     conn,
-    "query(\$v: ID!) { videoNotes(variantId: \$v) { status } }",
+    "query(\$v: ID!) { videoNotes(variantId: \$v) { status sentAt } }",
     "videoNotes", kotlinx.serialization.builtins.ListSerializer(NoteStatus.serializer()), vars("v" to variantId),
-).map { list -> list.count { it.status == "open" } }
+).map { list -> NoteCounts(list.count { it.status == "open" }, list.count { it.status == "open" && it.sentAt == null }) }
+
+/** How many edits (video notes, marks) of the variant are still open: not handled by the agent yet. */
+public suspend fun OpClient.openNoteCount(conn: String, variantId: String): Result<Int> = noteCounts(conn, variantId).map { it.open }
 
 /** «Отменить площадку»: the variant is taken off (its tasks stop, a scheduled post is unscheduled); the platform can be added again. */
 public suspend fun OpClient.cancelVariant(conn: String, variantId: String, comment: String? = null): Result<Variant> = query(

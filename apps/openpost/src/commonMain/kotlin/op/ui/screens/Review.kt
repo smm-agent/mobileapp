@@ -38,6 +38,7 @@ import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCcw
+import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.X
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
@@ -45,6 +46,7 @@ import cx.m42.superizer.kit.ButtonVariant
 import cx.m42.superizer.kit.Icon
 import cx.m42.superizer.kit.Input
 import cx.m42.superizer.kit.Kit
+import cx.m42.superizer.kit.SwitchItem
 import cx.m42.superizer.kit.Text
 import kotlinx.coroutines.launch
 import op.LocalApp
@@ -84,6 +86,7 @@ import op.ui.kit.whenText
 import openpost.data.Publication
 import openpost.data.Variant
 import openpost.data.approve
+import openpost.data.noteCounts
 import openpost.data.openNoteCount
 import openpost.data.reject
 import openpost.data.requestChanges
@@ -310,28 +313,71 @@ private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modif
 fun ApproveButton(conn: String, v: Variant, modifier: Modifier = Modifier, size: ButtonSize = ButtonSize.Default, onApprove: (force: Boolean) -> Unit) {
     val store = LocalStore.current
     val app = LocalApp.current
-    val open = rememberLoad(conn, v.id) { store.client.openNoteCount(conn, v.id) }.value ?: 0
+    val counts = rememberLoad(conn, v.id) { store.client.noteCounts(conn, v.id) }.value
+    val open = counts?.open ?: 0
+    val unsent = counts?.unsent ?: 0
     var ask by remember { mutableStateOf(false) }
+    var send by remember { mutableStateOf(false) }
     if (open == 0) {
         Button(tr("Утвердить"), onClick = { onApprove(false) }, size = size, modifier = modifier)
         return
     }
+    // The edits that were not sent yet are counted on their own button next to «Утвердить».
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
     // The held button is drawn disabled; a layer above it takes the touches (a disabled button would swallow them).
     Box(modifier) {
         Button(tr("Утвердить"), onClick = {}, enabled = false, size = size, modifier = Modifier.mark("approve-held"))
         Box(
             Modifier.matchParentSize().mark("approve-hold").pointerInput(open) {
                 detectTapGestures(
-                    onTap = { app.toast(tr("Есть необработанные правки: {0}", open), tr("Отправьте на доработку. Утвердить всё равно: удерживайте «Утвердить»."), "danger") },
+                    onTap = { app.toast(tr("Есть необработанные правки: {0}", open), tr("Отправьте правки агенту. Утвердить всё равно: удерживайте «Утвердить»."), "danger") },
                     onLongPress = { ask = true },
                 )
             },
         )
     }
+    if (unsent > 0) Button(
+        tr("Отправить правки ({0})", unsent), onClick = { send = true }, size = size, variant = ButtonVariant.Outline, leadingIcon = Lucide.Send,
+        modifier = Modifier.mark("send-edits:${v.id}"),
+    )
+    }
+    if (send) SendEditsDialog(conn, v, unsent) { send = false }
     if (ask) Dialog(
         { ask = false }, tr("Есть необработанные правки: {0}", open), tr("Правки ещё не обработаны агентом."), icon = Lucide.RotateCcw, tone = Tone.Warn,
         footer = { DialogActions(tr("Утвердить всё равно"), onCancel = { ask = false }, onConfirm = { ask = false; onApprove(true) }) },
     ) {
         Text(tr("Вариант выйдет без этих правок. Лучше отправить его на доработку: агент учтёт их и вернёт новую версию."), style = Type.caption, color = Kit.colors.mutedForeground)
+    }
+}
+
+/**
+ * «Отправить правки»: the edits placed on this variant and not sent yet go to the agent as one revise task.
+ * By default only this variant; the switch sends the shared edits to the other platforms with the same video too.
+ */
+@Composable
+fun SendEditsDialog(conn: String, v: Variant, count: Int, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var comment by remember { mutableStateOf("") }
+    var all by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    Dialog(
+        onDismiss, tr("Отправить правки"), "${Nets.of(v.network).title} · " + tr("правок: {0}", count), icon = Lucide.Send, tone = Tone.Warn,
+        footer = {
+            DialogActions(tr("Отправить"), enabled = !busy, onCancel = onDismiss, onConfirm = {
+                busy = true
+                store.scope.launch {
+                    store.client.requestChanges(conn, v.id, comment.trim(), all).onSuccess {
+                        store.changed()
+                        onDismiss()
+                        app.toast(tr("Правки отправлены"), tr("Агент ответит новой версией"))
+                    }.onFailure { app.toasts.error(it); busy = false }
+                }
+            })
+        },
+    ) {
+        Text(tr("Агент получит задание доработать только этот вариант и учтёт правки."), style = Type.caption, color = Kit.colors.mutedForeground)
+        SwitchItem(tr("И на другие площадки с этим видео"), all, { all = it }, Modifier.mark("send-edits-all"))
+        Input(comment, { comment = it }, Modifier.fillMaxWidth().mark("send-edits-comment"), placeholder = tr("Общий комментарий (необязательно)"), singleLine = false, minLines = 2)
     }
 }

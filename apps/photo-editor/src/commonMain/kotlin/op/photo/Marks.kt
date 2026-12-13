@@ -94,7 +94,7 @@ import openpost.data.vars
 import openpost.data.videoNotes
 
 /** A mark being written: where, in percent of the picture by its centre (w, h — 0 for a point), and what. */
-internal data class Draft(val x: Float, val y: Float, val w: Float = 0f, val h: Float = 0f, val kind: String = "comment", val text: String = "", val chunkId: String? = null)
+internal data class Draft(val x: Float, val y: Float, val w: Float = 0f, val h: Float = 0f, val kind: String = "comment", val text: String = "", val chunkId: String? = null, val shared: Boolean = true)
 
 internal class MarksState(val client: OpClient, val scope: CoroutineScope, val config: PhotoEditorConfig, val toasts: Toasts) {
     var conn by mutableStateOf<String?>(null)
@@ -151,7 +151,7 @@ internal class MarksState(val client: OpClient, val scope: CoroutineScope, val c
             ).toTypedArray(),
         )
         act(tr("Метка добавлена")) { c ->
-            val saved = client.addVideoNote(c, config.net, vars(*listOfNotNull("kind" to d.kind, "startSec" to 0, "text" to d.text.trim(), "props" to props, picture?.id?.let { "mediaId" to it }).toTypedArray())).getOrThrow()
+            val saved = client.addVideoNote(c, config.net, vars(*listOfNotNull("kind" to d.kind, "startSec" to 0, "text" to d.text.trim(), "shared" to d.shared, "props" to props, picture?.id?.let { "mediaId" to it }).toTypedArray())).getOrThrow()
             draft = null
             selected = saved.id
         }
@@ -339,6 +339,9 @@ private fun DraftCard(s: MarksState, d: Draft) {
             chunks.forEach { c -> Chip(c.name, d.chunkId == c.id, { s.draft = d.copy(chunkId = c.id) }, Modifier.mark("marks:chunk-${c.id}")) }
         }
         Input(d.text, { s.draft = s.draft?.copy(text = it) }, Modifier.fillMaxWidth().mark("marks:text"), placeholder = tr("Что переделать"), singleLine = false, minLines = 2)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(tr("Только для этой площадки"), !d.shared, { s.draft = s.draft?.copy(shared = !d.shared) }, Modifier.mark("marks:only-here"))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(tr("Отмена"), onClick = { s.draft = null }, variant = ButtonVariant.Ghost, size = ButtonSize.Sm)
             Button(tr("Добавить"), onClick = { s.save() }, enabled = !s.busy && if (d.kind == "chunk") d.chunkId != null else d.text.isNotBlank(), size = ButtonSize.Sm, modifier = Modifier.mark("marks:save"))

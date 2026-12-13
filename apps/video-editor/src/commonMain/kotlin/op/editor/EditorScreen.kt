@@ -383,6 +383,10 @@ private fun DraftSheet(s: EditorState) {
             if (d.end != null) Chip(tr("Только момент"), false, { s.draft = d.copy(end = null) })
             Chip(if (d.area == null) tr("Область") else tr("Область ✓"), d.area != null, { s.view = "area" }, Modifier.mark("editor:area"))
         }
+        // Default: the edit goes to every platform of the publication with this video.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(tr("Только для этой площадки"), !d.shared, { s.draft = s.draft?.copy(shared = !d.shared) }, Modifier.mark("editor:only-here"))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(tr("Отмена"), onClick = { s.cancelDraft() }, variant = ButtonVariant.Ghost, modifier = Modifier.mark("editor:cancel"))
             Button(if (d.id == null) tr("Добавить") else tr("Сохранить"), onClick = { s.save() }, enabled = d.ready && !s.busy, modifier = Modifier.weight(1f).mark("editor:save"))

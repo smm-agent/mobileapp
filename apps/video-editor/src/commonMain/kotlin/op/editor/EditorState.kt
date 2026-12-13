@@ -57,6 +57,8 @@ internal data class Draft(
     val assetName: String? = null,
     /** Set when an existing edit is being changed. */
     val id: String? = null,
+    /** false: «только для этой площадки». */
+    val shared: Boolean = true,
 ) {
     /** Everything it needs is there: words, a chunk or a file, by its kind. */
     val ready: Boolean
@@ -272,7 +274,7 @@ internal class EditorState(
     }
 
     fun edit(n: VideoNote) {
-        draft = Draft(n.kind, n.startSec, n.endSec, n.text.orEmpty(), n.area(), n.chunk?.id, id = n.id)
+        draft = Draft(n.kind, n.startSec, n.endSec, n.text.orEmpty(), n.area(), n.chunk?.id, id = n.id, shared = n.shared)
         view = "new"
     }
 
@@ -299,6 +301,7 @@ internal class EditorState(
                 "startSec" to d.start,
                 "endSec" to d.end,
                 "text" to d.text.trim(),
+                "shared" to d.shared,
                 "props" to vars(*props.toTypedArray()),
                 media?.id?.let { "mediaId" to it },
                 d.assetMediaId?.let { "assetMediaId" to it },
@@ -337,7 +340,7 @@ internal class EditorState(
         }
     }
 
-    private fun draftOf(n: VideoNote) = Draft(n.kind, n.startSec, n.endSec, n.text.orEmpty(), n.area(), n.chunk?.id, id = n.id)
+    private fun draftOf(n: VideoNote) = Draft(n.kind, n.startSec, n.endSec, n.text.orEmpty(), n.area(), n.chunk?.id, id = n.id, shared = n.shared)
 
     /** Moves or stretches an edit on the timeline. */
     fun retime(n: VideoNote, start: Double, end: Double?) {

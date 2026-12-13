@@ -23,6 +23,7 @@ import com.composables.icons.lucide.ClipboardCheck
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Send
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
 import cx.m42.superizer.kit.ButtonVariant
@@ -72,6 +73,8 @@ import openpost.data.chunks
 import openpost.data.completeTask
 import openpost.data.createTask
 import openpost.data.postTypes
+import openpost.data.sendEdits
+import openpost.data.unsentEdits
 import openpost.data.task
 import openpost.data.tasks
 import openpost.data.topics
@@ -107,6 +110,7 @@ fun TasksScreen(r: Route.Tasks) {
             Button(tr("Новое"), onClick = { app.go(Route.TaskNew(r.conn, r.project)) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-task"))
         }
         Seg(listOf("list" to tr("Список"), "board" to tr("Доска")), r.view ?: "list", { app.go(r.copy(view = it.takeIf { v -> v == "board" })) })
+        UnsentPanel(r)
         Loads(l) { page ->
             val all = page.items
             if (r.view == "board") {
@@ -147,6 +151,54 @@ fun TasksScreen(r: Route.Tasks) {
                 }
             }
         }
+    }
+}
+
+/**
+ * «Правки к отправке»: variants waiting for review whose edits were placed but not sent. Pick some (or all) and send
+ * them in one go; each variant gets its own revise task.
+ */
+@Composable
+private fun UnsentPanel(r: Route.Tasks) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val l = rememberLoad(r.conn, r.project) { store.client.unsentEdits(r.conn, r.project) }
+    val items = l.value.orEmpty()
+    var picked by remember { mutableStateOf(setOf<String>()) }
+    var comment by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    if (items.isEmpty()) return
+    // Rows that disappeared (sent elsewhere, or by a live update) leave the selection.
+    val chosen = items.filter { it.variantId in picked }
+    val total = chosen.sumOf { it.count }
+    Panel(title = tr("Правки к отправке") + " · ${items.size}", gap = 4.dp, modifier = Modifier.mark("unsent-edits")) {
+        SwitchItem(tr("Выбрать все"), chosen.size == items.size, { on -> picked = if (on) items.map { it.variantId }.toSet() else emptySet() }, Modifier.mark("unsent:all"))
+        items.forEach { u ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SwitchItem(
+                    "${u.publicationName} · ${u.accountName} — " + tr("правок: {0}", u.count), u.variantId in picked,
+                    { on -> picked = if (on) picked + u.variantId else picked - u.variantId },
+                    Modifier.weight(1f).mark("unsent:${u.variantId}"),
+                )
+                Button(tr("Открыть"), onClick = { app.go(Route.Pub(r.conn, r.project, u.publicationId, u.variantId)) }, size = ButtonSize.Sm, variant = ButtonVariant.Ghost)
+            }
+        }
+        Input(comment, { comment = it }, Modifier.fillMaxWidth().mark("unsent:comment"), placeholder = tr("Общий комментарий (необязательно)"))
+        Button(
+            if (chosen.isEmpty()) tr("Отправить выбранные") else tr("Отправить выбранные ({0}: правок {1})", chosen.size, total),
+            onClick = {
+                busy = true
+                store.scope.launch {
+                    store.client.sendEdits(r.conn, chosen.map { it.variantId }, comment.trim().ifEmpty { null }).onSuccess {
+                        picked = emptySet(); comment = ""
+                        store.changed()
+                        app.toast(tr("Правки отправлены"), tr("Агент ответит новыми версиями"))
+                    }.onFailure { app.toasts.error(it) }
+                    busy = false
+                }
+            },
+            enabled = chosen.isNotEmpty() && !busy, loading = busy, leadingIcon = Lucide.Send, modifier = Modifier.fillMaxWidth().mark("unsent:send"),
+        )
     }
 }
 

@@ -126,6 +126,10 @@ public data class VideoNote(
     val props: JsonObject = JsonObject(emptyMap()),
     /** open | done | declined */
     val status: String = "open",
+    /** true: for every platform with this video; false: only for [variantId]. */
+    val shared: Boolean = true,
+    /** When the person sent it to the agent; null while it is a draft. */
+    val sentAt: String? = null,
     val reply: String? = null,
     /** The revision the agent settled it in; there it may sit at [newStartSec]–[newEndSec]. */
     val resolvedRevisionId: String? = null,

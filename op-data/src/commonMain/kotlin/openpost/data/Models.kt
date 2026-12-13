@@ -250,4 +250,15 @@ public data class AdaptResult(val taskId: String = "", val variant: Variant)
 
 /** A video note's status only — enough to count the ones the person has not dealt with. */
 @Serializable
-public data class NoteStatus(val status: String = "")
+public data class NoteStatus(val status: String = "", val sentAt: String? = null)
+
+/** A variant waiting for review whose edits were placed but not sent to the agent yet. */
+@Serializable
+public data class UnsentEdits(
+    val variantId: String,
+    val publicationId: String = "",
+    val publicationName: String = "",
+    val accountName: String = "",
+    val socialNetwork: String? = null,
+    val count: Int = 0,
+)
