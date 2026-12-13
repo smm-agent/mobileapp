@@ -47,6 +47,10 @@ class LiveQueriesTest {
         assertTrue(client.media(conn, p).getOrThrow().items.isNotEmpty())
         val video = client.reviewQueue(conn, p).getOrThrow().groups.flatMap { it.variants }.first { it.video != null }
         assertTrue(client.videoNotes(conn, video.id).getOrThrow().isNotEmpty())
+        // The editor's variant: frames, sound and the agent's edit data of every revision.
+        val editing = client.variantForEditing(conn, video.id).getOrThrow()
+        assertTrue(editing.revisions.isNotEmpty())
+        editing.revisions.forEach { it.edit }
     }
 
     @Test

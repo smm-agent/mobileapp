@@ -110,6 +110,8 @@ public data class VideoNote(
     val id: String,
     val mediaKind: String? = null,
     val variantId: String = "",
+    /** The revision it was written on. */
+    val revisionId: String? = null,
     val revisionNumber: Int? = null,
     val mediaId: String? = null,
     /** comment | text | image | audio | chunk */
@@ -117,11 +119,16 @@ public data class VideoNote(
     val startSec: Double = 0.0,
     val endSec: Double? = null,
     val text: String? = null,
+    /** The picture or sound of an «image» / «audio» edit. */
+    val assetMediaId: String? = null,
+    val asset: Media? = null,
     val chunk: NoteChunkRef? = null,
     val props: JsonObject = JsonObject(emptyMap()),
     /** open | done | declined */
     val status: String = "open",
     val reply: String? = null,
+    /** The revision the agent settled it in; there it may sit at [newStartSec]–[newEndSec]. */
+    val resolvedRevisionId: String? = null,
     val newStartSec: Double? = null,
     val newEndSec: Double? = null,
     val thread: List<NoteMessage> = emptyList(),

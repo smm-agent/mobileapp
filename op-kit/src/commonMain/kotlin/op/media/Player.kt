@@ -43,9 +43,31 @@ class PlayerController {
         _position.value = to
         engine?.seekTo(to) ?: run { pendingSeek = to }
     }
+
+    /**
+     * A player drawn outside Compose — the AVPlayer of a native screen — instead of [VideoSurface]: it is driven
+     * through [engine] and tells what it does by [report]. Null takes it away.
+     */
+    fun attach(engine: PlayerEngine?) {
+        this.engine = engine
+        if (engine == null) _playing.value = false
+    }
+
+    /**
+     * What the attached player says: where it is and how long the video is (null — not known yet), whether it
+     * plays, whether it is ready, an error. Not for [VideoSurface], which reports by itself.
+     */
+    fun report(positionMs: Long?, durationMs: Long?, playing: Boolean, ready: Boolean, error: String?) {
+        positionMs?.let { _position.value = it.coerceAtLeast(0) }
+        durationMs?.let { _duration.value = it.coerceAtLeast(0) }
+        _playing.value = playing
+        _ready.value = ready
+        _error.value = error
+    }
 }
 
-internal interface PlayerEngine {
+/** What [PlayerController] drives: [VideoSurface]'s own player, or one [PlayerController.attach]ed. */
+interface PlayerEngine {
     fun play()
     fun pause()
     fun seekTo(ms: Long)

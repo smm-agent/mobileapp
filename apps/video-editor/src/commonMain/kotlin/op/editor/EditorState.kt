@@ -13,10 +13,12 @@ import kotlinx.serialization.json.doubleOrNull
 import op.Toasts
 import op.i18n.tr
 import op.media.PlayerController
+import openpost.contract.OpLinks
 import openpost.contract.VideoEditorConfig
 import openpost.data.Media
 import openpost.data.OpClient
 import openpost.data.Revision
+import openpost.data.RevisionVideo
 import openpost.data.Variant
 import openpost.data.VideoNote
 import openpost.data.addVideoNote
@@ -28,6 +30,7 @@ import openpost.data.deleteVideoNote
 import openpost.data.live
 import openpost.data.requestChanges
 import openpost.data.updateVideoNote
+import openpost.data.uploadMedia
 import openpost.data.variantForEditing
 import openpost.data.vars
 import openpost.data.videoNotes
@@ -54,7 +57,21 @@ internal data class Draft(
     val assetName: String? = null,
     /** Set when an existing edit is being changed. */
     val id: String? = null,
-)
+) {
+    /** Everything it needs is there: words, a chunk or a file, by its kind. */
+    val ready: Boolean
+        get() = when (kind) {
+            "chunk" -> chunkId != null
+            "image", "audio" -> assetMediaId != null || id != null
+            else -> text.isNotBlank()
+        }
+
+    val placeholder: String
+        get() = when (kind) { "text" -> tr("Какой текст показать"); "chunk" -> tr("Что с ним сделать"); else -> tr("Что переделать") }
+}
+
+/** The most a picked file may weigh: it is read whole into memory. */
+internal const val MAX_FILE_BYTES: Long = 20L * 1024 * 1024
 
 /**
  * Everything the editor knows and does. The view (`view`, the chosen edit, the moment) is part of it, so the
@@ -116,6 +133,38 @@ internal class EditorState(
 
     val open: List<VideoNote> get() = shown.filter { it.status == "open" }
 
+    /**
+     * The edits on the timeline, as the site draws them: every edit of the video, also those placed on another cut
+     * ([ghost]), in the order of where they are in the revision on screen ([timeOf]).
+     */
+    val timeline: List<VideoNote>
+        get() = notes.filter { it.mediaKind != "image" }.sortedBy { timeOf(it).first }
+
+    /** Where an edit is in the revision on screen: the agent may have moved it there when it settled it. */
+    fun timeOf(n: VideoNote): Pair<Double, Double?> {
+        val moved = n.newStartSec
+        return if (moved != null && n.resolvedRevisionId != null && n.resolvedRevisionId == revision?.id) moved to n.newEndSec
+        else n.startSec to n.endSec
+    }
+
+    /**
+     * Placed on another cut (an older revision's video), not the one on screen: drawn faded, not changed. An edit
+     * of no particular video (an old one, without mediaId) belongs to every cut.
+     */
+    fun ghost(n: VideoNote): Boolean {
+        val r = revision ?: return false
+        return n.mediaId != null && n.mediaId != media?.id && n.resolvedRevisionId != r.id
+    }
+
+    /** Where its bar ends: its end, or for a sound the start and its file's length (5 s when unknown). */
+    fun drawEnd(n: VideoNote): Double? {
+        val (start, end) = timeOf(n)
+        return if (n.kind == "audio") end ?: (start + (n.asset?.av?.durationSec ?: 5.0)) else end
+    }
+
+    /** The agent's scenes and subtitles of the revision on screen. */
+    val edit: RevisionVideo get() = revision?.edit ?: RevisionVideo()
+
     val note: VideoNote? get() = notes.firstOrNull { it.id == selected }
 
     val now: Double get() = player.positionMs.value / 1000.0
@@ -159,6 +208,19 @@ internal class EditorState(
         scope.launch { client.mediaUrl(c, m.id).onSuccess { url = it } }
     }
 
+    /** The forwardable link of what is on screen. */
+    fun link(): String = OpLinks.edits(config.copy(conn = conn ?: config.conn, v = version, t = now.toInt(), note = selected, view = view))
+
+    /** A picked file for an «image» or «audio» edit: uploaded, then named in the draft. */
+    fun attach(name: String, mimeType: String, bytes: ByteArray) {
+        val c = conn ?: return
+        scope.launch {
+            client.uploadMedia(c, config.project, name, mimeType, bytes)
+                .onSuccess { draft = draft?.copy(assetMediaId = it.id, assetName = it.name) }
+                .onFailure { toasts.error(it) }
+        }
+    }
+
     fun showVersion(number: Int?) {
         version = number
         url = null
@@ -170,7 +232,7 @@ internal class EditorState(
     fun select(id: String?) {
         selected = id
         view = null
-        notes.firstOrNull { it.id == id }?.let { player.pause(); player.seekTo((it.startSec * 1000).toLong()) }
+        notes.firstOrNull { it.id == id }?.let { player.pause(); player.seekTo((timeOf(it).first * 1000).toLong()) }
     }
 
     /** The previous or next edit from the playhead. */

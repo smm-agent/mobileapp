@@ -86,5 +86,9 @@ internal class VideoEditorInstance(val runtime: InstanceRuntime, val config: Vid
     }
 
     @Composable
-    override fun Content() = EditorScreen(this)
+    override fun Content() = EditorContent(this)
 }
+
+/** The editor's screen on this platform: EditorScreen (Compose), or on iOS a UIKit one when iosApp gives it. */
+@Composable
+internal expect fun EditorContent(e: VideoEditorInstance)
