@@ -51,6 +51,20 @@ public suspend fun OpClient.reject(conn: String, variantId: String, comment: Str
     "rejectVariant", Variant.serializer(), vars("v" to variantId, "c" to comment, "r" to redo),
 )
 
+/** How many edits (video notes, marks) of the variant are still open: not handled by the agent yet. */
+public suspend fun OpClient.openNoteCount(conn: String, variantId: String): Result<Int> = query(
+    conn,
+    "query(\$v: ID!) { videoNotes(variantId: \$v) { status } }",
+    "videoNotes", kotlinx.serialization.builtins.ListSerializer(NoteStatus.serializer()), vars("v" to variantId),
+).map { list -> list.count { it.status == "open" } }
+
+/** «Отменить площадку»: the variant is taken off (its tasks stop, a scheduled post is unscheduled); the platform can be added again. */
+public suspend fun OpClient.cancelVariant(conn: String, variantId: String, comment: String? = null): Result<Variant> = query(
+    conn,
+    "mutation(\$v: ID!, \$c: String) { cancelVariant(variantId: \$v, comment: \$c) { ${Gq.VARIANT} } }",
+    "cancelVariant", Variant.serializer(), vars("v" to variantId, "c" to comment),
+)
+
 public suspend fun OpClient.revokeApproval(conn: String, variantId: String, comment: String? = null): Result<Variant> = query(
     conn,
     "mutation(\$v: ID!, \$c: String) { revokeApproval(variantId: \$v, comment: \$c) { ${Gq.VARIANT} } }",

@@ -247,3 +247,7 @@ public data class AdaptPlan(
 
 @Serializable
 public data class AdaptResult(val taskId: String = "", val variant: Variant)
+
+/** A video note's status only — enough to count the ones the person has not dealt with. */
+@Serializable
+public data class NoteStatus(val status: String = "")

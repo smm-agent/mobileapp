@@ -58,6 +58,7 @@ import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Link
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.X
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.MapPin
 import com.composables.icons.lucide.MessageCircle
@@ -147,7 +148,8 @@ fun shareLink(r: Route): String = OpLinks.open(r.path())
 fun PubScreen(r: Route.Pub) {
     val store = LocalStore.current
     val l = rememberLoad(r.conn, r.pub) { store.client.publication(r.conn, r.pub) }
-    val p = l.value
+    // A cancelled platform is off the publication (it can be added again with «+ Площадка»).
+    val p = l.value?.let { pub -> pub.copy(variants = pub.variants.filter { it.status != "cancelled" }) }
     if (p == null) {
         Screen { Top(tr("Публикация")); Loads(l) {} }
         return
@@ -251,6 +253,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     if (r.view == "decline" && v.status == "pending_review") DeclineDialog(r.conn, p, v) { app.go(r.copy(view = null)) }
     if (r.view == "time") TimeDialog(r.conn, p.projectId, v) { app.go(r.copy(view = null)) }
     if (r.view == "add") AddPlatformDialog(r, p, v) { app.go(r.copy(view = null)) }
+    if (r.view == "cancel" && v.status !in NOT_CANCELLABLE) CancelPlatformDialog(r, p, v) { app.go(r.copy(view = null)) }
 }
 
 /** The status and the time, the text with its editing, the ways to the media's edits, to the other views, to the task. */
@@ -320,6 +323,10 @@ private fun Side(r: Route.Pub, p: Publication, v: Variant) {
             Line(tr("Все площадки рядом"), Modifier.mark("open-preview"), sub = p.variants.joinToString(" · ") { Nets.of(it.network).title }, chevron = true, leading = { Icon(Lucide.Columns2, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = { app.go(r.copy(view = "preview")) })
             RowLine(inset = 16.dp)
         }
+        if (v.status !in NOT_CANCELLABLE) {
+            Line(tr("Отменить площадку"), Modifier.mark("open-cancel"), sub = tr("Снять этот вариант. Площадку можно добавить заново через «+ Площадка»."), chevron = true, leading = { Icon(Lucide.X, null, size = 20.dp, tint = Kit.colors.destructive) }, onClick = { app.go(r.copy(view = "cancel")) })
+            RowLine(inset = 16.dp)
+        }
         Line(tr("История версий"), Modifier.mark("open-history"), sub = tr("Версий: {0} · сообщений: {1}", v.revisions.size, v.events.count { !it.comment.isNullOrBlank() }), chevron = true, leading = { Icon(Lucide.History, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = { app.go(r.copy(view = "history")) })
         v.openTaskId?.let { taskId ->
             RowLine(inset = 16.dp)
@@ -348,12 +355,12 @@ private fun androidx.compose.foundation.layout.RowScope.Decision(r: Route.Pub, p
         "pending_review" -> {
             Button(tr("Отклонить"), onClick = onDecline, variant = ButtonVariant.Ghost, modifier = Modifier.mark("decline"))
             Button(tr("На доработку"), onClick = onRevise, variant = ButtonVariant.Outline, modifier = Modifier.mark("revise"))
-            Button(tr("Утвердить"), modifier = Modifier.weight(1f).mark("approve"), onClick = {
-                approve(app, store, r.conn, p, v, { app.go(r.copy(net = v.id, view = "time")) }) {
+            ApproveButton(r.conn, v, Modifier.weight(1f).mark("approve")) { force ->
+                approve(app, store, r.conn, p, v, { app.go(r.copy(net = v.id, view = "time")) }, force) {
                     // The next variant of the same publication that still waits opens by itself.
                     p.variants.firstOrNull { it.id != v.id && it.status == "pending_review" }?.let { app.go(r.copy(net = it.id, view = null)) }
                 }
-            })
+            }
         }
         "approved", "scheduled" -> {
             note(tr("Выйдет {0}", whenText(v.effectiveScheduledAt ?: p.scheduledAt)))

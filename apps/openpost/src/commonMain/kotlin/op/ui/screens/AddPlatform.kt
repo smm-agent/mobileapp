@@ -36,6 +36,7 @@ import op.ui.kit.Chip
 import op.ui.kit.Dialog
 import op.ui.kit.DialogActions
 import op.ui.kit.Nets
+import op.ui.kit.Tone
 import op.ui.kit.formatLabel
 import op.ui.kit.tap
 import op.ui.parts.ChipRow
@@ -50,6 +51,7 @@ import openpost.data.accounts
 import openpost.data.adaptPlan
 import openpost.data.adaptVariant
 import openpost.data.addVariant
+import openpost.data.cancelVariant
 
 /** Frames the agent can remake the copied pictures and video into: ratio → name (for the task text, in Russian). */
 private val REFRAMES = listOf("9:16" to "Вертикальный 9:16", "16:9" to "Горизонтальный 16:9", "1:1" to "Квадрат 1:1", "4:5" to "Вертикальный 4:5")
@@ -234,5 +236,37 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
             Input(note, { note = it }, Modifier.fillMaxWidth().mark("add-note"), placeholder = tr("Например: используй региональные нюансы"), singleLine = false, minLines = 2)
             if (task) Text(tr("Агент получит задание и вернёт вариант на согласование."), style = Type.caption, color = Kit.colors.mutedForeground)
         }
+    }
+}
+
+/** Variants that cannot be taken off any more: already out, or going out right now. */
+internal val NOT_CANCELLABLE = setOf("published", "publishing", "cancelled")
+
+/**
+ * «Отменить площадку»: the variant is taken off the publication — its tasks stop and a scheduled post is
+ * unscheduled — but the history stays and the platform can be added again with «+ Площадка».
+ */
+@Composable
+fun CancelPlatformDialog(r: Route.Pub, p: Publication, v: Variant, onDismiss: () -> Unit) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    var busy by remember { mutableStateOf(false) }
+    Dialog(
+        onDismiss, tr("Отменить площадку?"), "${Nets.of(v.network).title} · ${p.name}", icon = Lucide.Plus, tone = Tone.Danger,
+        footer = {
+            DialogActions(tr("Отменить площадку"), destructive = true, enabled = !busy, loading = busy, onCancel = onDismiss, onConfirm = {
+                busy = true
+                store.scope.launch {
+                    store.client.cancelVariant(r.conn, v.id).onSuccess {
+                        store.changed()
+                        val next = p.variants.firstOrNull { it.id != v.id }
+                        app.go(r.copy(net = next?.id, view = null))
+                        app.toast(tr("Площадка отменена"), tr("Её можно добавить заново: «+ Площадка»"))
+                    }.onFailure { app.toasts.error(it); busy = false }
+                }
+            })
+        },
+    ) {
+        Text(tr("Вариант не выйдет, задания агента по нему остановятся, а если он стоял в расписании, его снимут. История версий останется."), style = Type.caption, color = Kit.colors.mutedForeground)
     }
 }

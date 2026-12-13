@@ -3,6 +3,7 @@ package op.ui.screens
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -82,6 +84,7 @@ import op.ui.kit.whenText
 import openpost.data.Publication
 import openpost.data.Variant
 import openpost.data.approve
+import openpost.data.openNoteCount
 import openpost.data.reject
 import openpost.data.requestChanges
 import openpost.data.revokeApproval
@@ -95,13 +98,18 @@ fun pastDue(p: Publication, v: Variant, now: Long = kotlin.time.Clock.System.now
  * «Утвердить» the revision on screen; the toast offers to take it back (the server's «revokeApproval»).
  * A variant whose time has passed is not approved: [onPastDue] takes the person to choosing a new time.
  */
-fun approve(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, onPastDue: () -> Unit, then: () -> Unit = {}) {
+fun approve(app: AppState, store: OpStore, conn: String, p: Publication, v: Variant, onPastDue: () -> Unit, force: Boolean = false, then: () -> Unit = {}) {
     val rev = v.currentRevisionId ?: return app.toast(tr("Нет версии для утверждения"), tone = "danger")
     if (pastDue(p, v)) {
         app.toast(tr("Время публикации уже прошло"), tr("Выберите новое время, потом утвердите"), "danger")
         return onPastDue()
     }
     store.scope.launch {
+        // Open edits are not handled yet: what is approved would go out without them. Held back unless the person insists.
+        if (!force) {
+            val open = store.client.openNoteCount(conn, v.id).getOrDefault(0)
+            if (open > 0) return@launch app.toast(tr("Есть необработанные правки: {0}", open), tr("Отправьте на доработку. Утвердить всё равно: удерживайте «Утвердить»."), "danger")
+        }
         store.client.approve(conn, v.id, rev).onSuccess {
             store.changed()
             then()
@@ -218,15 +226,15 @@ fun ReviewScreen(r: Route.Review) {
                 if (all.isEmpty()) tr("Всё согласовано") else tr("Здесь пусто"),
                 if (all.isEmpty()) tr("Новые варианты появятся здесь, когда агенты их подготовят.") else tr("В этом виде ничего не ждёт."),
             ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Content(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
-            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
-            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
+            else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { force -> approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }, force) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
+            else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { force -> approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }, force) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
         }
     }
     revising?.let { (p, v) -> ReviseDialog(r.conn, p, v) { app.go(r.copy(revise = null)) } }
 }
 
 @Composable
-private fun SwipeCard(conn: String, p: Publication, v: Variant, now: Long, onApprove: () -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
+private fun SwipeCard(conn: String, p: Publication, v: Variant, now: Long, onApprove: (Boolean) -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
     val scope = rememberCoroutineScope()
     val x = remember { Animatable(0f) }
     val limit = with(LocalDensity.current) { 96.dp.toPx() }
@@ -250,7 +258,7 @@ private fun SwipeCard(conn: String, p: Publication, v: Variant, now: Long, onApp
                     val go = x.value
                     scope.launch {
                         x.animateTo(0f)
-                        if (go >= limit) onApprove() else if (go <= -limit) onRevise()
+                        if (go >= limit) onApprove(false) else if (go <= -limit) onRevise()
                     }
                 },
             ),
@@ -260,7 +268,7 @@ private fun SwipeCard(conn: String, p: Publication, v: Variant, now: Long, onApp
 }
 
 @Composable
-private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modifier: Modifier, onApprove: () -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
+private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modifier: Modifier, onApprove: (Boolean) -> Unit, onRevise: () -> Unit, onOpen: () -> Unit) {
     val net = Nets.of(v.network)
     val tall = isVideo(v) || v.format == "story"
     Column(
@@ -289,7 +297,41 @@ private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modif
             Icon(Lucide.CalendarDays, null, size = 14.dp, tint = dateColor)
             Text(whenText(v.effectiveScheduledAt ?: p.scheduledAt), Modifier.weight(1f).mark("when:${v.id}"), style = Type.caption, color = dateColor, maxLines = 1)
             Button(tr("На доработку"), onClick = onRevise, variant = ButtonVariant.Outline, size = ButtonSize.Sm, modifier = Modifier.mark("revise:${v.id}"))
-            Button(tr("Утвердить"), onClick = onApprove, size = ButtonSize.Sm, modifier = Modifier.mark("approve:${v.id}"))
+            ApproveButton(conn, v, Modifier.mark("approve:${v.id}"), ButtonSize.Sm) { force -> onApprove(force) }
         }
+    }
+}
+
+/**
+ * «Утвердить». While the variant has open edits the button is held back and says so; a long press offers to approve
+ * it anyway (the edits then stay unhandled). [onApprove] gets `force` = true only from that offer.
+ */
+@Composable
+fun ApproveButton(conn: String, v: Variant, modifier: Modifier = Modifier, size: ButtonSize = ButtonSize.Default, onApprove: (force: Boolean) -> Unit) {
+    val store = LocalStore.current
+    val app = LocalApp.current
+    val open = rememberLoad(conn, v.id) { store.client.openNoteCount(conn, v.id) }.value ?: 0
+    var ask by remember { mutableStateOf(false) }
+    if (open == 0) {
+        Button(tr("Утвердить"), onClick = { onApprove(false) }, size = size, modifier = modifier)
+        return
+    }
+    // The held button is drawn disabled; a layer above it takes the touches (a disabled button would swallow them).
+    Box(modifier) {
+        Button(tr("Утвердить"), onClick = {}, enabled = false, size = size, modifier = Modifier.mark("approve-held"))
+        Box(
+            Modifier.matchParentSize().mark("approve-hold").pointerInput(open) {
+                detectTapGestures(
+                    onTap = { app.toast(tr("Есть необработанные правки: {0}", open), tr("Отправьте на доработку. Утвердить всё равно: удерживайте «Утвердить»."), "danger") },
+                    onLongPress = { ask = true },
+                )
+            },
+        )
+    }
+    if (ask) Dialog(
+        { ask = false }, tr("Есть необработанные правки: {0}", open), tr("Правки ещё не обработаны агентом."), icon = Lucide.RotateCcw, tone = Tone.Warn,
+        footer = { DialogActions(tr("Утвердить всё равно"), onCancel = { ask = false }, onConfirm = { ask = false; onApprove(true) }) },
+    ) {
+        Text(tr("Вариант выйдет без этих правок. Лучше отправить его на доработку: агент учтёт их и вернёт новую версию."), style = Type.caption, color = Kit.colors.mutedForeground)
     }
 }
