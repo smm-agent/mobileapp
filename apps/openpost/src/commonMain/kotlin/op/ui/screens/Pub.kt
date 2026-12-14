@@ -165,6 +165,7 @@ fun PubScreen(r: Route.Pub) {
         "preview" -> PreviewAll(r, p)
         "history" -> HistoryView(r, p, v)
         "tasks" -> VariantTasksView(r, p, v)
+        "overview" -> PubOverview(r, p)
         else -> PubMain(r, p, v)
     }
 }

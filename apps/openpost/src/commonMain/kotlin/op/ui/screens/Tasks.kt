@@ -120,12 +120,13 @@ fun TasksScreen(r: Route.Tasks) {
     val store = LocalStore.current
     val l = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
     Screen {
-        Top(tr("Задания"), l.value?.let { tr("всего: {0}", it.total) }, back = false) {
+        val view = r.view ?: if (r.f != null) "list" else "pubs"
+        Top(if (view == "pubs") tr("Публикации") else tr("Задания"), if (view == "pubs") null else l.value?.let { tr("всего: {0}", it.total) }, back = false) {
             Button(tr("Новое"), onClick = { app.go(Route.TaskNew(r.conn, r.project)) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-task"))
         }
-        Seg(listOf("list" to tr("Список"), "board" to tr("Доска")), r.view ?: "list", { app.go(r.copy(view = it.takeIf { v -> v == "board" })) })
+        Seg(listOf("pubs" to tr("Публикации"), "list" to tr("Задания"), "board" to tr("Доска")), view, { app.go(r.copy(view = it.takeIf { v -> v != "pubs" }, f = null)) })
         UnsentPanel(r)
-        Loads(l) { page ->
+        if (view == "pubs") PublicationsList(r) else Loads(l) { page ->
             val all = page.items.sortedByDescending { it.createdAt }
             val hidden = hiddenFailures(page.items)
             if (r.view == "board") {
@@ -146,7 +147,7 @@ fun TasksScreen(r: Route.Tasks) {
             } else {
                 ChipRow {
                     listOf(null to tr("Все"), "running" to tr("В работе"), "queued" to tr("В очереди"), "failed" to tr("Ошибки")).forEach { (key, label) ->
-                        Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key, hidden) })
+                        Chip(label, r.f == key, { app.go(r.copy(view = "list", f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key, hidden) })
                     }
                 }
                 val errors = all.filter { matches(it, "failed", hidden) }

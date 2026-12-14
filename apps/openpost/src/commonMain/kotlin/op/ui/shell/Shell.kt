@@ -71,7 +71,7 @@ private val Tab.title: String
         Tab.Home -> tr("Главная")
         Tab.Review -> tr("Согласование")
         Tab.Content -> tr("Контент")
-        Tab.Tasks -> tr("Задания")
+        Tab.Tasks -> tr("Публикации")
         Tab.More -> tr("Ещё")
     }
 

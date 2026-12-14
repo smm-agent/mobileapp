@@ -180,7 +180,7 @@ fun Route.parent(conn: String, project: String): Route = when (this) {
 val Route.screen: String
     get() = when (this) {
         is Route.Edits -> "edits/$pub/$net"
-        is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks") "/$view" else ""
+        is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks" || view == "overview") "/$view" else ""
         is Route.Content -> "content"
         else -> path().substringBefore('?')
     }
