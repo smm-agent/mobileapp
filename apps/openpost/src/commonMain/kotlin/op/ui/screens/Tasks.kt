@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import op.ui.kit.tap
+import com.composables.icons.lucide.X
 import openpost.data.Variant
 import op.ui.kit.VariantStatus
 import op.ui.kit.RemoteImage
@@ -103,10 +105,11 @@ private fun taskType(t: String): String = when (t) {
     else -> t
 }
 
-private fun matches(t: Task, f: String?): Boolean = when (f) {
+/** [hidden]: failed tasks that are no longer errors (solved on their own or swept away): they show in «Все», not in «Ошибки». */
+private fun matches(t: Task, f: String?, hidden: Set<String>): Boolean = when (f) {
     "running" -> t.status == "claimed"
     "queued" -> t.status == "pending"
-    "failed" -> t.status == "failed"
+    "failed" -> t.status == "failed" && t.id !in hidden
     else -> true
 }
 
@@ -124,12 +127,14 @@ fun TasksScreen(r: Route.Tasks) {
         UnsentPanel(r)
         Loads(l) { page ->
             val all = page.items.sortedByDescending { it.createdAt }
+            val hidden = hiddenFailures(page.items)
             if (r.view == "board") {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     listOf("pending", "claimed", "done", "failed").forEach { status ->
                         Column(Modifier.width(260.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Label(TaskStatus.label(status) + " · " + all.count { it.status == status })
-                            all.filter { it.status == status }.take(20).forEach { t ->
+                            val column = all.filter { it.status == status && (status != "failed" || it.id !in hidden) }
+                            Label(TaskStatus.label(status) + " · " + column.size)
+                            column.take(20).forEach { t ->
                                 Panel(Modifier.mark("task:${t.id}"), onClick = { app.go(Route.Task(r.conn, r.project, t.id)) }, gap = 6.dp) {
                                     Text(t.title, style = Type.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                     Text(taskType(t.type), style = Type.caption, color = Kit.colors.mutedForeground)
@@ -141,17 +146,22 @@ fun TasksScreen(r: Route.Tasks) {
             } else {
                 ChipRow {
                     listOf(null to tr("Все"), "running" to tr("В работе"), "queued" to tr("В очереди"), "failed" to tr("Ошибки")).forEach { (key, label) ->
-                        Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key) })
+                        Chip(label, r.f == key, { app.go(r.copy(f = key)) }, Modifier.mark("f:${key ?: "all"}"), count = all.count { matches(it, key, hidden) })
                     }
                 }
+                val errors = all.filter { matches(it, "failed", hidden) }
+                if (r.f == "failed" && errors.isNotEmpty()) Button(
+                    tr("Скрыть все ошибки ({0})", errors.size), variant = ButtonVariant.Outline, size = ButtonSize.Sm,
+                    modifier = Modifier.mark("dismiss-all-errors"), onClick = { DismissedTasks.add(errors.map { it.id }); app.toast(tr("Ошибки скрыты")) },
+                )
                 // Newest first: the list was the server's order, oldest on top.
-                val list = all.filter { matches(it, r.f) }.sortedByDescending { it.createdAt }
+                val list = all.filter { matches(it, r.f, hidden) }.sortedByDescending { it.createdAt }
                 if (list.isEmpty()) EmptyState(Lucide.ClipboardCheck, tr("Заданий нет"), tr("Здесь появятся задания агентов"))
                 else Panel(flush = true, gap = 0.dp) {
                     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
                     list.forEachIndexed { i, t ->
                         if (i > 0) RowLine(inset = 16.dp)
-                        TaskCard(r.conn, t, now, Modifier.mark("task:${t.id}").opTap { app.go(Route.Task(r.conn, r.project, t.id)) })
+                        TaskCard(r.conn, t, now, t.id in hidden, Modifier.mark("task:${t.id}").opTap { app.go(Route.Task(r.conn, r.project, t.id)) })
                     }
                 }
             }
@@ -161,7 +171,7 @@ fun TasksScreen(r: Route.Tasks) {
 
 /** A task in the list: a 65×65 picture of what is inside, the title, the platform and format, the text, who and when. */
 @Composable
-private fun TaskCard(conn: String, t: Task, now: Long, modifier: Modifier) {
+private fun TaskCard(conn: String, t: Task, now: Long, hidden: Boolean, modifier: Modifier) {
     val v = t.variant
     val net = v?.network?.takeIf { it.isNotBlank() }
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -170,7 +180,10 @@ private fun TaskCard(conn: String, t: Task, now: Long, modifier: Modifier) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(taskType(t.type), Modifier.weight(1f), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (t.openQuestionCount > 0) Icon(Lucide.MessageCircle, tr("Вопрос агента"), size = 16.dp, tint = Tone.Warn.color())
-                TaskPill(t.status, asking = t.openQuestionCount > 0)
+                TaskStateBadge(t, hidden)
+                if (t.status == "failed" && !hidden) Box(Modifier.size(24.dp).clip(CircleShape).tap { DismissedTasks.add(listOf(t.id)) }.mark("dismiss:${t.id}"), contentAlignment = Alignment.Center) {
+                    Icon(Lucide.X, tr("Скрыть ошибку"), size = 16.dp, tint = Kit.colors.mutedForeground)
+                }
             }
             Text(v?.publication?.name?.takeIf { it.isNotBlank() } ?: t.title, style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (v != null) {
@@ -330,6 +343,7 @@ fun TaskScreen(r: Route.Task) {
                     Text(ago(e.createdAt, kotlin.time.Clock.System.now().toEpochMilliseconds()) + " · " + e.message, style = Type.caption, color = if (e.level == "error") Kit.colors.destructive else Kit.colors.mutedForeground)
                 }
             }
+            if (t.status == "failed" && !DismissedTasks.has(t.id)) Button(tr("Скрыть ошибку"), variant = ButtonVariant.Outline, modifier = Modifier.mark("task-dismiss"), onClick = { DismissedTasks.add(listOf(t.id)); app.toast(tr("Ошибка скрыта")) })
             if (t.status == "pending" || t.status == "claimed") Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fun act(block: suspend () -> Result<Unit>, done: String) {
                     store.scope.launch { block().onSuccess { store.changed(); app.toast(done) }.onFailure { app.toasts.error(it) } }

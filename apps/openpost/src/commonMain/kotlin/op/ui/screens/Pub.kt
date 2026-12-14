@@ -164,6 +164,7 @@ fun PubScreen(r: Route.Pub) {
     when (r.view) {
         "preview" -> PreviewAll(r, p)
         "history" -> HistoryView(r, p, v)
+        "tasks" -> VariantTasksView(r, p, v)
         else -> PubMain(r, p, v)
     }
 }
@@ -330,10 +331,13 @@ private fun Side(r: Route.Pub, p: Publication, v: Variant) {
             RowLine(inset = 16.dp)
         }
         Line(tr("История версий"), Modifier.mark("open-history"), sub = tr("Версий: {0} · сообщений: {1}", v.revisions.size, v.events.count { !it.comment.isNullOrBlank() }), chevron = true, leading = { Icon(Lucide.History, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = { app.go(r.copy(view = "history")) })
-        v.openTaskId?.let { taskId ->
-            RowLine(inset = 16.dp)
-            Line(tr("Задание"), sub = tr("Агент работает над этим вариантом"), chevron = true, leading = { Icon(Lucide.ClipboardCheck, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = { app.go(Route.Task(r.conn, r.project, taskId)) })
-        }
+        RowLine(inset = 16.dp)
+        Line(
+            tr("Задания"), Modifier.mark("open-tasks"),
+            sub = if (v.openTaskId != null) tr("Агент работает над этим вариантом · все задания") else tr("Все задания по этой площадке и их статусы"),
+            chevron = true, leading = { Icon(Lucide.ClipboardCheck, null, size = 20.dp, tint = Op.colors.brandText) },
+            onClick = { app.go(r.copy(view = "tasks")) },
+        )
         v.externalUrl?.let { url ->
             RowLine(inset = 16.dp)
             val uri = androidx.compose.ui.platform.LocalUriHandler.current

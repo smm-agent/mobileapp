@@ -105,7 +105,7 @@ fun Shell(content: @Composable () -> Unit) {
 private fun PhoneShell(content: @Composable () -> Unit) {
     val safe = safeArea()
     val app = LocalApp.current
-    // A record takes the phone whole: its own title with the way back on top, its own actions at the bottom.
+    // A record keeps its own title with the way back on top and its own actions; the tab bar stays under it, so any screen is one tap from the others.
     val detail = app.route.detail
     Column(Modifier.fillMaxSize().background(Op.colors.canvas)) {
         if (detail) Spacer(Modifier.height(safe.top)) else Row(
@@ -120,7 +120,7 @@ private fun PhoneShell(content: @Composable () -> Unit) {
             Box(Modifier.mark("avatar").clip(CircleShape).tap { app.go(Route.Section(app.conn, app.project, "profile")) }) { Avatar(LocalStore.current.connection(LocalApp.current.conn)?.userName ?: "", size = 32.dp) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
-        if (!detail) BottomBar()
+        BottomBar()
     }
 }
 

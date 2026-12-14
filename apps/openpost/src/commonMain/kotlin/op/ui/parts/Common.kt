@@ -58,7 +58,7 @@ import op.ui.kit.tap
 
 /**
  * A screen: what scrolls, and — when the screen has its own actions — a bar under it that does not. On a phone a
- * record's bar takes the place of the tab bar, so it also keeps clear of the home indicator.
+ * record's bar sits right above the tab bar, which keeps clear of the home indicator.
  */
 @Composable
 fun Screen(width: PageWidth = PageWidth.Default, bottom: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -73,7 +73,7 @@ fun ActionBar(content: @Composable RowScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().background(Kit.colors.card)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Kit.colors.border))
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 10.dp).padding(bottom = if (compact) safeArea().under(10.dp) else 0.dp),
+            Modifier.fillMaxWidth().padding(horizontal = if (compact) 16.dp else 32.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
