@@ -130,7 +130,8 @@ fun TasksScreen(r: Route.Tasks) {
             { app.go(Route.Tasks(r.conn, r.project, view = it.takeIf { v -> v != "pubs" }, pf = r.pf.takeIf { _ -> it == "pubs" })) },
             Modifier.mark("pubs-view"),
         )
-        UnsentPanel(r)
+        // The calendar is the month first: the edits to send stay in the other views.
+        if (view != "calendar") UnsentPanel(r)
         if (view == "pubs") PublicationsList(r) else if (view == "calendar") PublicationsCalendar(r) else Loads(l) { page ->
             val all = page.items.sortedByDescending { it.createdAt }
             val hidden = hiddenFailures(page.items)
