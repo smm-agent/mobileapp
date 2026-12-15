@@ -153,7 +153,8 @@ private fun matches(v: Variant, f: String?): Boolean = when (f) {
 fun ReviseDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val store = LocalStore.current
-    var text by remember { mutableStateOf("") }
+    // Not sent yet, the text outlives the sheet: the person closes it to look at the post again and comes back to add more.
+    var text by remember(v.id) { mutableStateOf(store.reviseDrafts[v.id].orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     Dialog(
         onDismiss, tr("Что доработать?"), "${Nets.of(v.network).title} · ${p.name}", icon = Lucide.RotateCcw, tone = Tone.Warn,
@@ -162,6 +163,7 @@ fun ReviseDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Unit
                 busy = true
                 store.scope.launch {
                     store.client.requestChanges(conn, v.id, text.trim()).onSuccess {
+                        store.reviseDrafts.remove(v.id)
                         store.changed()
                         onDismiss()
                         app.toast(tr("Отправлено на доработку"), tr("Агент ответит новой версией"))
@@ -172,10 +174,10 @@ fun ReviseDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Unit
     ) {
         ChipRow {
             listOf(tr("Короче"), tr("Другой заголовок"), tr("Меньше рекламы"), tr("Добавить цифры"), tr("Заменить картинку")).forEach { ph ->
-                Chip(ph, false, { text = if (text.isBlank()) ph else text.trimEnd('.', ' ') + ". " + ph })
+                Chip(ph, false, { text = (if (text.isBlank()) ph else text.trimEnd('.', ' ') + ". " + ph).also { store.reviseDrafts[v.id] = it } })
             }
         }
-        Input(text, { text = it }, Modifier.fillMaxWidth().mark("revise-text"), placeholder = tr("Напишите, что изменить"), singleLine = false, minLines = 3)
+        Input(text, { text = it; store.reviseDrafts[v.id] = it }, Modifier.fillMaxWidth().mark("revise-text"), placeholder = tr("Напишите, что изменить"), singleLine = false, minLines = 3)
         if (v.media.isNotEmpty()) Text(
             if (isVideo(v)) tr("Правки к моментам видео точнее ставить в редакторе правок.") else tr("Замечания к местам на картинке точнее ставить метками."),
             style = Type.caption, color = Kit.colors.mutedForeground,
@@ -228,7 +230,7 @@ fun ReviewScreen(r: Route.Review) {
                 Lucide.CircleCheck,
                 if (all.isEmpty()) tr("Всё согласовано") else tr("Здесь пусто"),
                 if (all.isEmpty()) tr("Новые варианты появятся здесь, когда агенты их подготовят.") else tr("В этом виде ничего не ждёт."),
-            ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Content(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
+            ) { Button(tr("Открыть календарь"), onClick = { app.go(Route.Tasks(r.conn, r.project, view = "calendar")) }, variant = ButtonVariant.Outline) }
             else if (compact) list.forEach { (p, v) -> key(v.id) { SwipeCard(r.conn, p, v, now, { force -> approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }, force) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } }
             else Grid(columns = 2) { list.forEach { (p, v) -> key(v.id) { QueueCard(r.conn, p, v, now, Modifier, { force -> approve(app, store, r.conn, p, v, { app.go(Route.Pub(r.conn, r.project, p.id, v.id, view = "time")) }, force) }, { app.go(r.copy(revise = v.id)) }) { app.go(Route.Pub(r.conn, r.project, p.id, v.id)) } } } }
         }

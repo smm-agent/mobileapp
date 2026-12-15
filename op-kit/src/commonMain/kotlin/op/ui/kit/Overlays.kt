@@ -14,12 +14,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -122,6 +125,18 @@ fun Dialog(
                 drag = (drag + dy).coerceAtLeast(0f)
             }
         }
+        // A field in the sheet has the focus, or the system reports its keyboard: the keyboard covers the home
+        // indicator, so the sheet does not keep that room under its buttons.
+        var typing by remember { mutableStateOf(false) }
+        val keyboard = typing || WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val scroll = rememberScrollState()
+        // A growing field (a new line as the person types, the keyboard taking the room) keeps its last line in sight:
+        // the content follows its end instead of leaving the person to type blind below the fold.
+        var lastMax by remember { mutableStateOf(0) }
+        LaunchedEffect(scroll.maxValue) {
+            if (typing && scroll.maxValue > lastMax) scroll.animateScrollTo(scroll.maxValue)
+            lastMax = scroll.maxValue
+        }
         Column(
             Modifier
                 .align(if (phone) Alignment.BottomCenter else Alignment.Center)
@@ -141,7 +156,7 @@ fun Dialog(
                 .swallowTaps()
                 // A sheet's buttons run across the whole width: on a device they stay above the home indicator and the rounded corners.
                 .padding(if (phone) 20.dp else 24.dp)
-                .padding(bottom = if (phone) safeArea().under(20.dp) else 0.dp),
+                .padding(bottom = if (phone && !keyboard) safeArea().under(20.dp) else 0.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             CompositionLocalProvider(LocalContentColor provides Kit.colors.onPopover) {
@@ -157,7 +172,7 @@ fun Dialog(
                     }
                 }
                 // The content scrolls in what is left: the footer's buttons are never pushed off the screen.
-                if (content != null) Column(Modifier.weight(1f, fill = false).heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+                if (content != null) Column(Modifier.weight(1f, fill = false).heightIn(max = 520.dp).onFocusChanged { typing = it.hasFocus }.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
                 footer?.invoke()
             }
         }

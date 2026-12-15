@@ -70,6 +70,9 @@ class OpStore(
         scope.launch { session.about(server).onSuccess { assistant[conn] = it.assistant } }
     }
 
+    /** variant id → what the person has typed for «На доработку» and not sent yet: closing the sheet keeps it. */
+    val reviseDrafts = mutableStateMapOf<String, String>()
+
     /** conn → its notifications, newest first. «Read» is this device's own: what is newer than [seenAt] is unread. */
     val notices = mutableStateMapOf<String, List<Notification>>()
 
