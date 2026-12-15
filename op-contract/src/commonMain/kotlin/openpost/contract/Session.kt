@@ -34,6 +34,13 @@ public interface OpSession {
 
     public fun markReachable(connId: String, reachable: Boolean)
 
+    /**
+     * Gives the server of [connId] this install's push token (FCM), for the device that signed in there.
+     * Answers whether that server can send push at all; a failure is the server unreachable or the sign-in gone.
+     * A session that keeps nothing (a test) accepts and does nothing.
+     */
+    public suspend fun registerPush(connId: String, pushToken: String): Result<Boolean> = Result.success(false)
+
     public companion object {
         public val Key: ServiceKey<OpSession> = ServiceKey("openpost.session")
     }

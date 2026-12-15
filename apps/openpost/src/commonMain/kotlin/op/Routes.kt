@@ -200,6 +200,15 @@ val Route.screen: String
         else -> path().substringBefore('?')
     }
 
+/** The server address and person a notification link (`OpLinks.noticeAt`) names, or null for any other route. */
+fun noticeWho(at: String?): Pair<String, String>? {
+    if (at == null || !at.startsWith("c/${OpLinks.UNRESOLVED}/")) return null
+    val q = at.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to percentDecode(it[1]) } }.toMap()
+    val server = q["server"]?.takeIf { it.isNotBlank() } ?: return null
+    val user = q["user"]?.takeIf { it.isNotBlank() } ?: return null
+    return server to user
+}
+
 /** The reverse of [OpLinks.encode]. */
 fun percentDecode(value: String): String {
     val out = mutableListOf<Byte>()

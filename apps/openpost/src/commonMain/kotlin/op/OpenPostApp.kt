@@ -8,6 +8,7 @@ import cx.m42.superizer.app.AppInstance
 import cx.m42.superizer.app.AppManifest
 import cx.m42.superizer.app.AppMetadata
 import cx.m42.superizer.app.AppSetupContext
+import cx.m42.superizer.app.PushUse
 import cx.m42.superizer.app.SuperizerApp
 import cx.m42.superizer.app.localized
 import cx.m42.superizer.runtime.InstanceRuntime
@@ -40,7 +41,11 @@ public class OpenPostApp : SuperizerApp<OpenPostConfig>() {
             icon = AppIcon.Letter('P'),
             category = "OpenPost",
         ),
-        deepLinks = setOf(OpLinks.OPEN),
+        deepLinks = setOf(OpLinks.OPEN, OpLinks.NOTICE),
+        // «Ждёт согласования» arrives as a visible notification: the host asks the system's question when the person
+        // first opens OpenPost, and wakes FCM then. The shell gives each server this device's token (OpenPostHost).
+        push = PushUse.Alerts,
+        minHostContract = 5,
         // The connections and the client of the servers, given by the shell.
         requires = setOf(openpost.data.OpClient.Key),
     )
@@ -49,6 +54,8 @@ public class OpenPostApp : SuperizerApp<OpenPostConfig>() {
 
     override fun setup(ctx: AppSetupContext) {
         ctx.deepLink(OpLinks.OPEN) { q -> configSpec.encode(OpLinks.openPostConfig(q)) }
+        // A tap on a push: the publication it is about, on the connection the server and person name.
+        ctx.deepLink(OpLinks.NOTICE) { q -> configSpec.encode(OpenPostConfig(at = OpLinks.noticeAt(q))) }
     }
 
     override fun launch(runtime: InstanceRuntime, config: OpenPostConfig): AppInstance = OpenPostInstance(runtime, config)
@@ -94,7 +101,8 @@ internal class OpenPostInstance(
         runtime.scope.launch {
             // A link made on another device names a connection this one does not have.
             (app.route as? Route.InProject)?.let { r ->
-                val conn = client.connectionFor(r.conn, r.project)
+                val who = noticeWho(config.at)
+                val conn = client.connectionFor(r.conn, r.project, who?.first, who?.second)
                 if (conn != null && conn != r.conn) app.go(parseRoute(r.path().replaceFirst("c/${r.conn}/", "c/$conn/"), Route.Projects()))
             }
             store.refreshProjects()

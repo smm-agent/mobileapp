@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import op.LocalApp
 import op.LocalStore
 import op.Route
@@ -16,8 +17,9 @@ import op.ui.kit.ago
 import op.ui.parts.ChipRow
 import op.ui.parts.Screen
 import op.ui.parts.Top
+import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Settings
-import com.composables.icons.lucide.BellOff
+import com.composables.icons.lucide.Smartphone
 import openpost.data.Notification
 
 private fun kindGroup(kind: String): String = when (kind) {
@@ -66,11 +68,20 @@ fun NotificationsScreen(r: Route.Notifications) {
     }
 }
 
-/** 29 — push comes with a later stage; the screen says what there is today. */
+/** 29 — what the phone notifies about; the permission and the sound are the app's settings (the host's «Notifications»). */
 @Composable
 fun NotifySettingsScreen() {
+    val app = LocalApp.current
     Screen {
         Top(tr("Настройки уведомлений"))
-        op.ui.kit.EmptyState(com.composables.icons.lucide.Lucide.BellOff, tr("Пуш-уведомлений пока нет"), tr("Лента и счётчики работают, пока приложение открыто. Пуши появятся отдельным этапом."))
+        op.ui.kit.EmptyState(
+            com.composables.icons.lucide.Lucide.Bell,
+            tr("Уведомление о согласовании"),
+            tr("Телефон сообщит, когда публикация ждёт согласования: владельцу проекта и администраторам. Всё остальное — в ленте уведомлений."),
+        )
+        op.ui.parts.Line(
+            tr("Разрешение и звук"), Modifier.mark("notify:app-settings"), chevron = true,
+            leading = { cx.m42.superizer.kit.Icon(com.composables.icons.lucide.Lucide.Smartphone, null, size = 20.dp) }, onClick = app.openAppSettings,
+        )
     }
 }

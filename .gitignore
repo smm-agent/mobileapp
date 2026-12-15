@@ -13,6 +13,9 @@ keystore.properties
 # The Superizer checkout linked in for the composite build (settings.gradle.kts)
 /superizer
 __pycache__/
+# Firebase config of one installation (push): CI writes it from a secret, see README.md
+composeApp/google-services.json
+iosApp/iosApp/GoogleService-Info.plist
 # iOS: the signing of one release run, and what Xcode keeps for one person
 iosApp/Configuration/Signing.xcconfig
 xcuserdata/

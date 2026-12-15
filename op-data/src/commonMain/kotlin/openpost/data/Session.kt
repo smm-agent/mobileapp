@@ -129,6 +129,15 @@ public class Session(
         return connection
     }
 
+    override suspend fun registerPush(connId: String, pushToken: String): Result<Boolean> {
+        val connection = _connections.value.firstOrNull { it.id == connId }
+            ?: return Result.failure(OpError("not_found", "no such connection"))
+        val token = store.readToken(connId) ?: return Result.failure(OpError("unauthorized", "sign in again", status = 401))
+        return api.put(connection.server, "/devices/me/push", buildJsonObject { put("token", JsonPrimitive(pushToken)) }, token)
+            .onFailure { if ((it as? OpError)?.unauthorized == true) markSignedOut(connId) }
+            .map { (it as? JsonObject)?.get("enabled")?.jsonPrimitive?.content == "true" }
+    }
+
     override suspend fun rename(connId: String, title: String, color: String?) {
         save(_connections.value.map { if (it.id == connId) it.copy(title = title.ifBlank { it.title }, color = color ?: it.color) else it })
     }

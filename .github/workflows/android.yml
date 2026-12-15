@@ -115,6 +115,29 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         run: echo "ANDROID_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
+      # The Firebase config is a per-installation file, gitignored and so absent from the checkout. Without it the build
+      # still passes — Gradle skips the Google Services plugin — but the APK never receives a push. With it, the file
+      # has to be a real one for this package: a config of another app would build and stay silent.
+      - name: Install google-services.json
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "::notice::GOOGLE_SERVICES_JSON_BASE64 is not set — this APK builds without push"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > composeApp/google-services.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("composeApp/google-services.json"))
+          packages = [c["client_info"]["android_client_info"]["package_name"] for c in d["client"]]
+          print("Firebase clients in this config:", " ".join(packages))
+          if "app.openpost" not in packages:
+              sys.exit("::error::google-services.json has no client for app.openpost - push would be inert")
+          PY
+
       - name: Build the self-updating APK
         if: steps.gate.outputs.ready == 'true'
         env:

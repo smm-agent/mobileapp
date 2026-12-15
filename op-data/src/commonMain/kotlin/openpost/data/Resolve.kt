@@ -5,8 +5,13 @@ package openpost.data
  * another device names one that is not here; the project's id is the server's and finds the right connection.
  * Null when none of the connections can see the project.
  */
-public suspend fun OpClient.connectionFor(conn: String, project: String): String? {
+public suspend fun OpClient.connectionFor(conn: String, project: String, server: String? = null, user: String? = null): String? {
     val connections = session.connections.value
+    // A notification names the server and the person, not a connection of this device.
+    if (server != null && user != null) {
+        val base = server.trimServer()
+        connections.firstOrNull { it.server == base && it.userId == user }?.let { return it.id }
+    }
     if (connections.any { it.id == conn }) return conn
     if (project.isEmpty()) return null
     return connections.firstOrNull { c ->

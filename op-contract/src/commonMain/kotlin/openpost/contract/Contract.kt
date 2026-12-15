@@ -96,6 +96,26 @@ public object OpLinks {
         "c/$conn/p/$project/pub/$pub" + if (net.isEmpty()) "" else "/$net"
 
     public const val OPEN: String = "open"
+
+    /**
+     * A notification's door: `openpost://app/openpost/notice?server=…&user=…&project=…&pub=…[&variant=…]`. The server
+     * sends it in a push; `conn` is this device's own name for a server and account, so the link names them by the
+     * server's address and the person's id instead, and the app finds its connection.
+     */
+    public const val NOTICE: String = "notice"
+
+    /** The `conn` a link not yet resolved carries in its path (`c/~/p/…`): no connection is called that. */
+    public const val UNRESOLVED: String = "~"
+
+    /** The route `notice` opens, as `OpenPostConfig.at`: the publication, with who it is for in the query. */
+    public fun noticeAt(q: Map<String, String>): String? {
+        val project = q["project"]?.takeIf { it.isNotBlank() } ?: return null
+        val pub = q["pub"]?.takeIf { it.isNotBlank() } ?: return null
+        val variant = q["variant"]?.takeIf { it.isNotBlank() }
+        return "c/$UNRESOLVED/p/${encode(project)}/pub/${encode(pub)}" + (variant?.let { "/${encode(it)}" } ?: "") +
+            query("server" to q["server"], "user" to q["user"])
+    }
+
     public const val EDITS: String = "edits"
     public const val MARKS: String = "marks"
     public const val CHAT: String = "chat"

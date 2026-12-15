@@ -12,6 +12,18 @@ plugins {
     alias(libs.plugins.kotlinxSerialization)
 }
 
+/**
+ * Firebase config is a per-deployment file and is not in the repository (`.gitignore`; CI writes it from the
+ * `GOOGLE_SERVICES_JSON_BASE64` secret). Applying the plugin without it fails the Android build outright, so it is
+ * applied only when the file is there: a clone with no Firebase project still builds, installs and runs — it just
+ * never receives a push. Superizer's host carries the FCM service; this file only gives it a project to register with.
+ */
+if (layout.projectDirectory.file("google-services.json").asFile.exists()) {
+    apply(plugin = libs.plugins.googleServices.get().pluginId)
+} else {
+    logger.lifecycle("composeApp: no google-services.json — push notifications will be inert in this build")
+}
+
 kotlin {
     androidTarget { compilerOptions { jvmTarget.set(JvmTarget.JVM_11) } }
     // JVM for the tests only: no desktop app is built.

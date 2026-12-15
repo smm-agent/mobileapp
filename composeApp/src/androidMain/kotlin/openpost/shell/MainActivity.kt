@@ -1,5 +1,7 @@
 package openpost.shell
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -19,6 +21,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import cx.m42.superizer.host.platform.AndroidHost
+import cx.m42.superizer.host.push.PushTransport
 import cx.m42.superizer.host.storage.initPrefs
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -44,6 +47,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         initPrefs(this)
         AndroidHost.init(this)
+        createApprovalsChannel()
         val host = Holder.host(applicationContext)
         val updates = Holder.updates(applicationContext)
         deliver(intent)
@@ -69,6 +73,32 @@ class MainActivity : FragmentActivity() {
 
     private fun deliver(intent: Intent?) {
         intent?.data?.toString()?.let { Holder.host(applicationContext).deliver(it) }
+        // A tap on a push the system drew: FCM hands the message's data over as the launch intent's extras.
+        intent?.extras?.let { extras ->
+            val data = extras.keySet().mapNotNull { key -> extras.getString(key)?.let { key to it } }.toMap()
+            if (data["schemaVersion"] != null) PushTransport.deliverTap(data)
+        }
+    }
+
+    /**
+     * «Согласования»: the channel the server's push names (`android.notification.channelId`, layers/app-openpost-mobile-api)
+     * and the manifest's default. High importance — something waits for a person. Created at every start: idempotent, and
+     * the way a name is corrected once the language is known.
+     */
+    private fun createApprovalsChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val ru = java.util.Locale.getDefault().language == "ru"
+        val channel = NotificationChannel(
+            APPROVALS_CHANNEL,
+            if (ru) "Согласования" else "Approvals",
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply { description = if (ru) "Публикации, которые ждут вашего согласования" else "Publications waiting for your approval" }
+        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+    }
+
+    private companion object {
+        /** Must match the server's `APPROVALS_CHANNEL` and the manifest's default channel. */
+        const val APPROVALS_CHANNEL = "openpost-approvals"
     }
 
     /** One host per process, not per activity: a rotation must not rebuild every app. */

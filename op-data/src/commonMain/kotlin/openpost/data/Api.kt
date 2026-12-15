@@ -2,9 +2,11 @@ package openpost.data
 
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
@@ -73,6 +75,18 @@ public class MobileApi(private val http: HttpClient) {
             contentType(ContentType.Application.Json)
             setBody(body.toString())
         }
+    }
+
+    public suspend fun put(server: String, path: String, body: JsonObject, token: String? = null): Result<JsonElement> = call {
+        http.put(server.trimServer() + "/api/mobile" + path) {
+            auth(token)
+            contentType(ContentType.Application.Json)
+            setBody(body.toString())
+        }
+    }
+
+    public suspend fun delete(server: String, path: String, token: String? = null): Result<JsonElement> = call {
+        http.delete(server.trimServer() + "/api/mobile" + path) { auth(token) }
     }
 
     private fun io.ktor.client.request.HttpRequestBuilder.auth(token: String?) {

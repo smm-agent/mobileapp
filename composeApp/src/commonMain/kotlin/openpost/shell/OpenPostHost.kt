@@ -12,12 +12,17 @@ import cx.m42.superizer.Superizer
 import cx.m42.superizer.SuperizerContract
 import cx.m42.superizer.host.build
 import cx.m42.superizer.host.platform.currentPlatform
+import cx.m42.superizer.host.push.PlatformPushControl
 import cx.m42.superizer.kit.KitAccent
 import cx.m42.superizer.kit.kitTypography
 import cx.m42.superizer.runtime.HostInfo
 import cx.m42.superizer.ui.shell.HostTheme
 import cx.m42.superizer.ui.shell.SuperizerShell
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import op.OpenPostApp
 import op.assistant.AssistantApp
 import op.editor.VideoEditorApp
@@ -63,6 +68,39 @@ class OpenPostHost(
         service(OpSession.Key, session as OpSession)
         service(OpClient.Key, client)
         platformSections.forEach { hostSection(it) }
+    }
+
+    /** (connection, token) pairs a server already has, so a token is sent once per start and not on every change of the list. */
+    private val pushRegistered = mutableSetOf<String>()
+
+    init {
+        // The host wakes FCM when the person first opens OpenPost (PushUse.Alerts) and publishes the token here.
+        // Each server only knows its own sign-in of this device, so every signed-in connection is told the token —
+        // now, when a connection is added, and when FCM rotates it. `collectLatest`: a newer token or list supersedes
+        // an attempt still waiting to retry, and the set is only touched from here.
+        scope.launch {
+            combine(PlatformPushControl.token, session.connections) { push, connections -> push?.token to connections }
+                .collectLatest { (pushToken, connections) ->
+                    if (pushToken == null) return@collectLatest
+                    for (connection in connections) {
+                        if (!connection.signedIn) continue
+                        val key = "${connection.id}|$pushToken"
+                        if (key in pushRegistered) continue
+                        if (registerPush(connection.id, pushToken)) pushRegistered.add(key)
+                    }
+                }
+        }
+    }
+
+    /** Retried a few times while the server cannot be reached; given up on when the sign-in is gone (the connection then asks to sign in again). */
+    private suspend fun registerPush(connId: String, pushToken: String): Boolean {
+        for (wait in listOf(0L, 5_000L, 30_000L, 300_000L)) {
+            delay(wait)
+            val result = session.registerPush(connId, pushToken)
+            if (result.isSuccess) return true
+            if ((result.exceptionOrNull() as? openpost.data.OpError)?.retryable != true) return false
+        }
+        return false
     }
 
     /** A link from outside — `openpost://app/…` or the web's QR `openpost://connect?…` — by whatever door it came. */

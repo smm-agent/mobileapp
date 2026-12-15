@@ -27,5 +27,17 @@
                 <data android:scheme="openpost" />
             </intent-filter>
         </activity>
+
+        <!--
+            Push (Superizer's host brings the FCM service and the permission). The host wakes FCM itself when the person
+            first opens a push app, and asks the system's question then: FCM must not mint a token at start.
+        -->
+        <meta-data
+            android:name="firebase_messaging_auto_init_enabled"
+            android:value="false" />
+        <!-- A notification the system draws from the push without naming a channel lands here (MainActivity creates it). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="openpost-approvals" />
     </application>
 </manifest>

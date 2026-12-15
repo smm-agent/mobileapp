@@ -112,6 +112,10 @@ adb reverse tcp:17280 tcp:17280 && adb reverse tcp:17281 tcp:17281   # localhost
   `android-<1000 + run_number>` (`openpost-<N>.apk` + `update.json`). Падает, если разрешение попало в `release`.
 - Секреты репозитория: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`,
   `ANDROID_KEY_PASSWORD`. Без них workflow зелёный и ничего не публикует.
+- Push: секрет `GOOGLE_SERVICES_JSON_BASE64` (`base64 -w0 google-services.json` проекта Firebase `openpost`, клиент
+  `app.openpost`). Без него APK собирается и работает, но уведомления не приходит; файл не коммитится
+  (`composeApp/google-services.json` в `.gitignore`). Как завести проект, ключ APNs и сервисный аккаунт сервера —
+  в репозитории сервера, `layers/app-openpost-mobile-api/PUSH.md`.
 - **Ключ подписи — навсегда.** Обновление ставится, только если подпись APK совпадает с установленной; потеря или
   смена ключа = все переустанавливают приложение один раз. Установку из Play (переподписана Google) GitHub-APK
   поверх не обновит — приложение так и скажет.
@@ -122,6 +126,19 @@ adb reverse tcp:17280 tcp:17280 && adb reverse tcp:17281 tcp:17281   # localhost
 - На телефоне: поставить APK из релиза, выпустить следующую сборку (push в `main`), открыть приложение — диалог;
   или Настройки → «Обновления» → «Проверить обновления». Не предлагает — есть ли `update.json` в релизе, не
   draft/prerelease ли он, совпадает ли тег с `versionCode`, не нажимали ли «Позже» для этой сборки.
+
+## Уведомления («ждёт согласования»)
+
+Сервер присылает push, когда вариант ушёл на согласование: владельцу проекта и администраторам, кроме того, кто
+отправил сам. Устройство регистрирует FCM-токен на сервере каждого подключения (`PUT /api/mobile/devices/me/push`,
+`OpenPostHost`); тап по уведомлению открывает публикацию — `openpost://app/openpost/notice?server=…&user=…&project=…&pub=…`
+(по адресу сервера и id человека приложение находит своё подключение: локальные id серверу неизвестны).
+
+- FCM-сервис, разрешение и токен — в Superizer `host` (`PushUse.Alerts` у `OpenPostApp`, контракт 5): спрашивает системное
+  разрешение при первом открытии OpenPost. Канал Android — `openpost-approvals`.
+- Android — готов; iOS (Firebase SDK в Swift-таргете, `GoogleService-Info.plist`, `aps-environment`, ключ APNs) — следующим шагом.
+- Без `google-services.json` сборка проходит, push нет. Проверка слепка: подставной `composeApp/google-services.json`
+  (клиент `app.openpost`) и `./gradlew :composeApp:assembleDebug` — плагин подключён, манифест несёт `SuperizerMessagingService`.
 
 ## iOS
 

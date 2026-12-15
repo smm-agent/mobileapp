@@ -34,6 +34,9 @@ class SessionTest {
                 if ("secret" in body) HttpStatusCode.OK to """{"result":{"token":"opm_abc","user":{"id":7,"name":"Анна","email":"anna@example.com","isAdministrator":true}}}"""
                 else HttpStatusCode.Unauthorized to """{"error":{"code":"invalid_credentials","message":"Неверная почта или пароль","retryable":false}}"""
             "/api/mobile/auth/logout" -> HttpStatusCode.OK to """{"result":{"ok":true}}"""
+            "/api/mobile/devices/me/push" ->
+                if (auth == "Bearer opm_abc") HttpStatusCode.OK to """{"result":{"ok":true,"enabled":true}}"""
+                else HttpStatusCode.Unauthorized to """{"error":{"code":"unauthorized","message":"Войдите снова","retryable":false}}"""
             "/graphql" -> if (auth == "Bearer opm_abc") HttpStatusCode.OK to """{"data":{"projects":[{"id":"p1","name":"RestoApp","counters":{"pendingReview":3}}]}}"""
                 else HttpStatusCode.Unauthorized to """{"errors":[{"message":"Unauthorized"}]}"""
             else -> HttpStatusCode.NotFound to "{}"
@@ -118,5 +121,55 @@ class SessionTest {
         down = false
         client.query(c.id, "query { projects { id } }").getOrThrow()
         assertTrue(s.connections.value.single().reachable)
+    }
+
+    @Test
+    fun theTokenOfThePhoneGoesToTheServerOfThatConnectionWithItsOwnBearer() = runTest {
+        val bodies = mutableListOf<String>()
+        val s = Session(MemorySessionStore(), MobileApi(http { path, body, auth ->
+            if (path == "/api/mobile/devices/me/push") bodies += "$auth $body"
+            when (path) {
+                "/api/mobile/auth/challenge" -> HttpStatusCode.OK to """{"result":{"task":null}}"""
+                "/api/mobile/auth/login" -> HttpStatusCode.OK to """{"result":{"token":"opm_abc","user":{"id":7}}}"""
+                else -> HttpStatusCode.OK to """{"result":{"ok":true,"enabled":false}}"""
+            }
+        }), "Test", "test")
+        val c = s.login("http://localhost:17280", "anna@example.com", "secret").getOrThrow()
+        assertEquals(false, s.registerPush(c.id, "fcm-token-1").getOrThrow(), "the server says it cannot send yet; the token is kept")
+        assertEquals(1, bodies.size)
+        assertTrue(bodies.single().startsWith("Bearer opm_abc "))
+        assertTrue("\"token\":\"fcm-token-1\"" in bodies.single())
+    }
+
+    @Test
+    fun aServerThatCanSendIsTold() = runTest {
+        val s = Session(MemorySessionStore(), MobileApi(server), "Test", "test")
+        val c = s.login("http://localhost:17280", "anna@example.com", "secret").getOrThrow()
+        assertEquals(true, s.registerPush(c.id, "fcm-token-1").getOrThrow())
+    }
+
+    @Test
+    fun aDeadSignInIsNotRetriedAndAsksForANewOne() = runTest {
+        val store = MemorySessionStore()
+        val s = Session(store, MobileApi(server), "Test", "test")
+        val c = s.login("http://localhost:17280", "anna@example.com", "secret").getOrThrow()
+        store.tokens[c.id] = "opm_revoked"
+        val e = s.registerPush(c.id, "fcm-token-1").exceptionOrNull() as OpError
+        assertTrue(e.unauthorized)
+        assertFalse(e.retryable)
+        assertFalse(s.connections.value.single().signedIn)
+        assertTrue((s.registerPush("nope", "x").exceptionOrNull() as OpError).code == "not_found")
+    }
+
+    @Test
+    fun aNotificationNamesTheConnectionByServerAndPersonNotByTheLocalId() = runTest {
+        val s = Session(MemorySessionStore(), MobileApi(server), "Test", "test")
+        val c = s.login("http://localhost:17280", "anna@example.com", "secret").getOrThrow()
+        val client = OpClient(s, server)
+        // The link's `conn` is nobody's; the server and the person find the connection, a trailing slash or not.
+        assertEquals(c.id, client.connectionFor("~", "p1", "http://localhost:17280/", "7"))
+        assertEquals(c.id, client.connectionFor(c.id, "p1"), "an ordinary link is as before")
+        // Another person on the same server is not this connection: the project then decides (the server answers no project here).
+        assertNull(client.connectionFor("~", "", "http://localhost:17280", "99"))
     }
 }
