@@ -34,7 +34,6 @@ fun Screens(route: Route) {
         is Route.Tasks -> TasksScreen(route)
         is Route.Task -> TaskScreen(route)
         is Route.TaskNew -> TaskNewScreen(route)
-        is Route.Content -> ContentScreen(route)
         is Route.Plans -> PlansScreen(route)
         is Route.Media -> MediaScreen(route)
         is Route.Connect -> ConnectScreen(route)

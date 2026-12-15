@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,9 +19,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,7 +34,7 @@ import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.House
-import com.composables.icons.lucide.Image
+import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Lucide
 import cx.m42.superizer.kit.Icon
 import cx.m42.superizer.kit.Kit
@@ -70,7 +73,6 @@ private val Tab.title: String
     get() = when (this) {
         Tab.Home -> tr("Главная")
         Tab.Review -> tr("Согласование")
-        Tab.Content -> tr("Контент")
         Tab.Tasks -> tr("Публикации")
         Tab.More -> tr("Ещё")
     }
@@ -79,7 +81,6 @@ private val Tab.icon: ImageVector
     get() = when (this) {
         Tab.Home -> Lucide.House
         Tab.Review -> Lucide.CircleCheck
-        Tab.Content -> Lucide.Image
         Tab.Tasks -> Lucide.CalendarCheck
         Tab.More -> Lucide.Ellipsis
     }
@@ -93,8 +94,8 @@ private fun badgeOf(tab: Tab): Int? {
 }
 
 /**
- * The frame around every screen. A phone: the header (project, bell, avatar) and the bottom bar of five tabs.
- * A tablet: the rail on the left with the project and the same five destinations, the bell and avatar on top.
+ * The frame around every screen. A phone: the header (project, bell, avatar) and the bottom bar of four tabs with the
+ * round «Ассистент» in the middle. A tablet: the rail on the left with the project and the same destinations, the bell on top.
  */
 @Composable
 fun Shell(content: @Composable () -> Unit) {
@@ -130,8 +131,10 @@ private fun BottomBar() {
     val safe = safeArea()
     Column(Modifier.fillMaxWidth().background(Kit.colors.card)) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Kit.colors.border))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp).padding(bottom = safe.under(6.dp))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp).padding(bottom = safe.under(6.dp)), verticalAlignment = Alignment.CenterVertically) {
             Tab.entries.forEach { t ->
+                // The round «Ассистент» stands in the middle: between «Согласование» and «Публикации».
+                if (t == Tab.Tasks) AssistantKey()
                 val on = app.route.tab == t
                 Column(
                     Modifier.weight(1f).mark("tab:${t.name}").tap(RoundedCornerShape(12.dp), hover = false) { app.go(t) }
@@ -156,6 +159,28 @@ private fun BottomBar() {
     }
 }
 
+/** Whether the server of the connection in force has the assistant on; asked once per connection. */
+@Composable
+private fun hasAssistant(): Boolean {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    LaunchedEffect(app.conn) { if (app.conn.isNotEmpty() && store.assistant[app.conn] == null) store.refreshAssistant(app.conn) }
+    return app.conn.isNotEmpty() && store.assistant[app.conn] == true
+}
+
+/** The round key of the assistant in the middle of the bottom bar: it opens the chat over the app. */
+@Composable
+private fun RowScope.AssistantKey() {
+    val app = LocalApp.current
+    if (!hasAssistant()) return
+    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(48.dp).mark("tab:Assistant").clip(CircleShape).background(Op.colors.brand).tap(CircleShape) { app.openAssistant(app.conn) },
+            contentAlignment = Alignment.Center,
+        ) { Icon(Lucide.Sparkles, tr("Ассистент"), size = 24.dp, tint = Color.White) }
+    }
+}
+
 @Composable
 private fun TabletShell(content: @Composable () -> Unit) {
     val app = LocalApp.current
@@ -168,7 +193,16 @@ private fun TabletShell(content: @Composable () -> Unit) {
             OpLogo(modifier = Modifier.padding(start = 6.dp, bottom = 14.dp))
             ProjectChooser(Modifier.fillMaxWidth(), wide = true)
             Spacer(Modifier.height(12.dp))
+            val assistant = hasAssistant()
             Tab.entries.forEach { t ->
+                if (t == Tab.Tasks && assistant) Row(
+                    Modifier.fillMaxWidth().mark("rail:Assistant").tap(RoundedCornerShape(10.dp)) { app.openAssistant(app.conn) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Lucide.Sparkles, null, size = 20.dp, tint = Op.colors.brandText)
+                    Text(tr("Ассистент"), Modifier.weight(1f), style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium), color = Kit.colors.foreground)
+                }
                 val on = app.route.tab == t
                 Row(
                     Modifier.fillMaxWidth().mark("rail:${t.name}").tap(RoundedCornerShape(10.dp)) { app.go(t) }

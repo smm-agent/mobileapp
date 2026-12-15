@@ -34,12 +34,22 @@ sealed interface Route {
     data class Pub(override val conn: String, override val project: String, val pub: String, val net: String? = null, val view: String? = null, val v: Int? = null) : InProject
     /** Marks on a variant's picture. */
     data class Marks(override val conn: String, override val project: String, val pub: String, val net: String, val mark: String? = null, val view: String? = null) : InProject
-    /** [view]: week (default) | day | month | board | published; [day] — the day's offset from today; [f] — a status or a platform. */
-    data class Content(override val conn: String, override val project: String, val view: String? = null, val day: Int? = null, val f: String? = null, val item: String? = null) : InProject
     data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null) : InProject
     data class Plans(override val conn: String, override val project: String, val plan: String? = null) : InProject
-    /** [f]: null | running | queued | failed; [view]: null | board. */
-    data class Tasks(override val conn: String, override val project: String, val f: String? = null, val view: String? = null) : InProject
+    /**
+     * The publications of the project and the agents' tasks. [view]: null (publications) | list | board | calendar.
+     * [f] — a filter of the tasks: null | running | queued | failed; [pf] — of the publications: null | going | out | help | rejected.
+     * The calendar: [month] — the month's offset from the current one, [day] — the chosen day's offset from today.
+     */
+    data class Tasks(
+        override val conn: String,
+        override val project: String,
+        val f: String? = null,
+        val view: String? = null,
+        val pf: String? = null,
+        val month: Int? = null,
+        val day: Int? = null,
+    ) : InProject
     data class Task(override val conn: String, override val project: String, val task: String) : InProject
     data class TaskNew(override val conn: String, override val project: String) : InProject
     data class More(override val conn: String, override val project: String) : InProject
@@ -78,10 +88,9 @@ fun Route.path(): String = when (this) {
         is Route.Review -> "review" + query("f" to f, "revise" to revise)
         is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v)
         is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view)
-        is Route.Content -> "content" + (view?.let { "/$it" } ?: "") + query("day" to day, "f" to f, "item" to item)
         is Route.Media -> "media" + query("f" to f, "item" to item)
         is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "")
-        is Route.Tasks -> "tasks" + query("f" to f, "view" to view)
+        is Route.Tasks -> "tasks" + query("f" to f, "view" to view, "pf" to pf, "month" to month, "day" to day)
         is Route.Task -> "tasks/$task"
         is Route.TaskNew -> "tasks/new"
         is Route.More -> "more"
@@ -106,11 +115,16 @@ fun parseRoute(path: String, fallback: Route): Route {
                 p.lastOrNull() == "marks" && p.size >= 8 -> Route.Marks(c, pr, a, p[6], q["mark"], q["view"])
                 else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull())
             }
-            "content" -> Route.Content(c, pr, a, q["day"]?.toIntOrNull(), q["f"], q["item"])
+            // «Контент» joined «Публикации»: its old links (and notifications) land on the calendar or a filter there.
+            "content" -> when (a) {
+                "board" -> Route.Tasks(c, pr, pf = if (q["f"] == "failed") "help" else null)
+                "published" -> Route.Tasks(c, pr, pf = "out")
+                else -> Route.Tasks(c, pr, view = "calendar", day = q["day"]?.toIntOrNull())
+            }
             "media" -> Route.Media(c, pr, q["f"], q["item"])
             "plans" -> Route.Plans(c, pr, a)
             "tasks" -> when (a) {
-                null -> Route.Tasks(c, pr, q["f"], q["view"])
+                null -> Route.Tasks(c, pr, q["f"], q["view"], q["pf"], q["month"]?.toIntOrNull(), q["day"]?.toIntOrNull())
                 "new" -> Route.TaskNew(c, pr)
                 else -> Route.Task(c, pr, a)
             }
@@ -129,14 +143,16 @@ fun parseRoute(path: String, fallback: Route): Route {
     }
 }
 
-/** The five destinations of a project: the phone's bottom bar, the tablet's rail. */
-enum class Tab { Home, Review, Content, Tasks, More }
+/**
+ * The four destinations of a project: the phone's bottom bar, the tablet's rail. The round «Ассистент» in the middle
+ * of the bar is not a tab: it opens the assistant's app over this one.
+ */
+enum class Tab { Home, Review, Tasks, More }
 
 val Route.tab: Tab?
     get() = when (this) {
         is Route.Home -> Tab.Home
         is Route.Review, is Route.Pub, is Route.Marks, is Route.Edits -> Tab.Review
-        is Route.Content -> Tab.Content
         is Route.Tasks, is Route.Task, is Route.TaskNew -> Tab.Tasks
         is Route.More, is Route.Section, is Route.Media, is Route.Plans -> Tab.More
         else -> null
@@ -145,7 +161,6 @@ val Route.tab: Tab?
 fun Tab.route(conn: String, project: String): Route = when (this) {
     Tab.Home -> Route.Home(conn, project)
     Tab.Review -> Route.Review(conn, project)
-    Tab.Content -> Route.Content(conn, project)
     Tab.Tasks -> Route.Tasks(conn, project)
     Tab.More -> Route.More(conn, project)
 }
@@ -181,7 +196,7 @@ val Route.screen: String
     get() = when (this) {
         is Route.Edits -> "edits/$pub/$net"
         is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks" || view == "overview") "/$view" else ""
-        is Route.Content -> "content"
+        is Route.Tasks -> "tasks"
         else -> path().substringBefore('?')
     }
 

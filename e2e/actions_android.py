@@ -64,7 +64,7 @@ base = "c/x/p/%s" % project
 
 def screens():
     for name, at, wait in [
-        ("home", base + "/home", "op:tile:waiting"), ("tasks", base + "/tasks", "op:new-task"), ("content", base + "/content", "op:view:week"),
+        ("home", base + "/home", "op:tile:waiting"), ("tasks", base + "/tasks", "op:new-task"), ("calendar", base + "/tasks?view=calendar", "op:day-list"),
         ("media", base + "/media", "op:upload"), ("more", base + "/more", "op:more:media"), ("summary", "summary", "op:seg:summary"), ("notifications", "notifications", "op:f:all"),
     ]:
         app(at, wait)

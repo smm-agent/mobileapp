@@ -113,7 +113,7 @@ private fun matches(t: Task, f: String?, hidden: Set<String>): Boolean = when (f
     else -> true
 }
 
-/** 03 — the tasks of the agents: a list with filters, or a board by status. */
+/** 03 — «Публикации»: the publications, the agents' tasks (a list with filters or a board by status), the calendar. */
 @Composable
 fun TasksScreen(r: Route.Tasks) {
     val app = LocalApp.current
@@ -121,12 +121,17 @@ fun TasksScreen(r: Route.Tasks) {
     val l = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
     Screen {
         val view = r.view ?: if (r.f != null) "list" else "pubs"
-        Top(if (view == "pubs") tr("Публикации") else tr("Задания"), if (view == "pubs") null else l.value?.let { tr("всего: {0}", it.total) }, back = false) {
+        val tasksView = view == "list" || view == "board"
+        Top(if (tasksView) tr("Задания") else tr("Публикации"), if (tasksView) l.value?.let { tr("всего: {0}", it.total) } else null, back = false) {
             Button(tr("Новое"), onClick = { app.go(Route.TaskNew(r.conn, r.project)) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-task"))
         }
-        Seg(listOf("pubs" to tr("Публикации"), "list" to tr("Задания"), "board" to tr("Доска")), view, { app.go(r.copy(view = it.takeIf { v -> v != "pubs" }, f = null)) })
+        Seg(
+            listOf("pubs" to tr("Публикации"), "list" to tr("Задания"), "board" to tr("Доска"), "calendar" to tr("Календарь")), view,
+            { app.go(Route.Tasks(r.conn, r.project, view = it.takeIf { v -> v != "pubs" }, pf = r.pf.takeIf { _ -> it == "pubs" })) },
+            Modifier.mark("pubs-view"),
+        )
         UnsentPanel(r)
-        if (view == "pubs") PublicationsList(r) else Loads(l) { page ->
+        if (view == "pubs") PublicationsList(r) else if (view == "calendar") PublicationsCalendar(r) else Loads(l) { page ->
             val all = page.items.sortedByDescending { it.createdAt }
             val hidden = hiddenFailures(page.items)
             if (r.view == "board") {

@@ -96,8 +96,8 @@ fun HomeScreen(conn: String, projectId: String) {
         Grid(columns = byWindow(2, 4, 4), gap = byWindow(10.dp, 12.dp, 14.dp)) {
             Tile("waiting", Lucide.Clock, Tone.Warn, tr("Ждут согласования"), p.counters.pendingReview) { app.go(Tab.Review) }
             Tile("tasks", Lucide.ClipboardCheck, Tone.Brand, tr("Задания в работе"), p.counters.tasksOpen) { app.go(Route.Tasks(conn, projectId)) }
-            Tile("help", Lucide.TriangleAlert, Tone.Danger, tr("Нужна помощь"), p.counters.needsHelp) { app.go(Route.Content(conn, projectId, "board", f = "failed")) }
-            Tile("published", Lucide.ChartNoAxesColumn, Tone.Success, tr("Опубликовано за неделю"), p.counters.publishedLast7d) { app.go(Route.Content(conn, projectId, "published")) }
+            Tile("help", Lucide.TriangleAlert, Tone.Danger, tr("Нужна помощь"), p.counters.needsHelp) { app.go(Route.Tasks(conn, projectId, pf = "help")) }
+            Tile("published", Lucide.ChartNoAxesColumn, Tone.Success, tr("Опубликовано за неделю"), p.counters.publishedLast7d) { app.go(Route.Tasks(conn, projectId, pf = "out")) }
         }
         if (store.assistant[conn] == true) {
             Panel(flush = true) {

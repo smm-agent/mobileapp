@@ -173,7 +173,7 @@ fun SummaryScreen() {
         class Need(val p: Project, val c: OpConnection, val icon: ImageVector, val tone: Tone, val text: String, val to: Route)
         val needs = all.flatMap { (c, p) ->
             listOfNotNull(
-                p.counters.needsHelp.takeIf { it > 0 }?.let { Need(p, c, Lucide.TriangleAlert, Tone.Danger, plural(it, "публикация требует помощи", "публикации требуют помощи", "публикаций требуют помощи", "publication needs help", "publications need help"), Route.Content(c.id, p.id, view = "board", f = "failed")) },
+                p.counters.needsHelp.takeIf { it > 0 }?.let { Need(p, c, Lucide.TriangleAlert, Tone.Danger, plural(it, "публикация требует помощи", "публикации требуют помощи", "публикаций требуют помощи", "publication needs help", "publications need help"), Route.Tasks(c.id, p.id, pf = "help")) },
                 p.counters.pendingReview.takeIf { it > 0 }?.let { Need(p, c, Lucide.Clock, Tone.Warn, plural(it, "вариант ждёт согласования", "варианта ждут согласования", "вариантов ждут согласования", "variant awaits review", "variants await review"), Route.Review(c.id, p.id)) },
             )
         }.sortedBy { it.tone != Tone.Danger }

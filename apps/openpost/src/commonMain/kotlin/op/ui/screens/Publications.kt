@@ -13,10 +13,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -120,7 +116,7 @@ fun PublicationsList(r: Route.Tasks) {
     val pubs = rememberLoad(r.conn, r.project) { store.client.publications(r.conn, r.project, limit = 100) }
     val auds = rememberLoad(r.conn, r.project) { store.client.audiences(r.conn, r.project) }
     val tasks = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
-    var f by remember { mutableStateOf<String?>(null) }
+    val f = r.pf
     Loads(pubs) { page ->
         val byAccount = audienceByAccount(auds.value.orEmpty())
         val allTasks = tasks.value?.items.orEmpty()
@@ -130,11 +126,13 @@ fun PublicationsList(r: Route.Tasks) {
             "going" -> p.rollup in setOf("in_progress", "approved", "partially_published", "draft")
             "out" -> p.rollup == "published"
             "help" -> p.rollup == "needs_help"
-            else -> true
+            // A declined publication will not go out: it has its own chip and is not among the rest.
+            "rejected" -> p.rollup == "rejected"
+            else -> p.rollup != "rejected"
         }
         ChipRow {
-            listOf(null to tr("Все"), "going" to tr("Идут"), "out" to tr("Вышли"), "help" to tr("Нужна помощь")).forEach { (key, label) ->
-                Chip(label, f == key, { f = key }, Modifier.mark("pf:${key ?: "all"}"), count = items.count { keep(it, key) })
+            listOf(null to tr("Все"), "going" to tr("Идут"), "out" to tr("Вышли"), "help" to tr("Нужна помощь"), "rejected" to tr("Отклонённые")).forEach { (key, label) ->
+                Chip(label, f == key, { app.go(r.copy(pf = key)) }, Modifier.mark("pf:${key ?: "all"}"), count = items.count { keep(it, key) })
             }
         }
         val list = items.filter { keep(it, f) }

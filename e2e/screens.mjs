@@ -40,7 +40,7 @@ for (const [device, [width, height]] of Object.entries(sizes)) {
     "pub-history": app(`${base}/pub/${video.pub}/${video.id}?view=history`), "pub-time": app(`${base}/pub/${picture.pub}/${picture.id}?view=time`),
     "pub-decline": app(`${base}/pub/${picture.pub}/${picture.id}?view=decline`),
     tasks: app(`${base}/tasks`), "tasks-board": app(`${base}/tasks?view=board`), task: app(`${base}/tasks/${task}`), "task-new": app(`${base}/tasks/new`),
-    "content-week": app(`${base}/content`), "content-month": app(`${base}/content/month`), "content-board": app(`${base}/content/board`), "content-published": app(`${base}/content/published`),
+    "pubs-calendar": app(`${base}/tasks?view=calendar`), "pubs-calendar-day": app(`${base}/tasks?view=calendar&day=1`), "pubs-help": app(`${base}/tasks?pf=help`), "pubs-out": app(`${base}/tasks?pf=out`),
     plans: app(`${base}/plans`), plan: app(`${base}/plans/${plan}`), media: app(`${base}/media`), "media-item": app(`${base}/media?item=${media}`),
     more: app(`${base}/more`), platforms: app(`${base}/s/platforms`), audiences: app(`${base}/s/audiences`), "post-types": app(`${base}/s/post-types`),
     themes: app(`${base}/s/themes`), chunks: app(`${base}/s/chunks`), chunk: app(`${base}/s/chunks/${chunk}`), agents: app(`${base}/s/agents`),
