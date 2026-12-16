@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** The door of a push: `openpost://app/openpost/notice?server=…&user=…&project=…&pub=…[&variant=…]` (layers/app-openpost-mobile-api). */
+/** The door of a push: `openpost://app/openpost/notice?server=…&user=…&project=…[&pub=…][&variant=…][&task=…]` (layers/app-openpost-mobile-api). */
 class NoticeLinkTest {
     private val q = mapOf("server" to "https://op.example.com", "user" to "7", "project" to "p1", "pub" to "u1", "variant" to "v1")
 
@@ -29,11 +29,23 @@ class NoticeLinkTest {
     }
 
     @Test
+    fun aTaskEventOpensTheTaskEvenWithAPublication() {
+        val withTask = q + ("task" to "t1")
+        val at = OpLinks.noticeAt(withTask)!!
+        assertEquals("c/~/p/p1/tasks/t1?server=https%3A//op.example.com&user=7", at)
+        assertEquals(Route.Task("~", "p1", "t1"), parseRoute(at, Route.Projects()))
+        assertEquals("https://op.example.com" to "7", noticeWho(at))
+        // A task with no publication (an update_listing, a feedback check) opens just as well.
+        assertEquals(Route.Task("~", "p1", "t1"), parseRoute(OpLinks.noticeAt(withTask - "pub" - "variant")!!, Route.Projects()))
+    }
+
+    @Test
     fun anythingElseNamesNobody() {
         assertNull(noticeWho(null))
         assertNull(noticeWho("c/abc12/p/p1/pub/u1"), "an ordinary route has its connection already")
         assertNull(noticeWho("c/~/p/p1/pub/u1"), "no server, no person")
         assertNull(OpLinks.noticeAt(q - "pub"), "nothing to open")
+        assertNull(OpLinks.noticeAt(q - "pub" + ("task" to "")), "an empty task is no task")
         assertNull(OpLinks.noticeAt(q - "project"))
     }
 }

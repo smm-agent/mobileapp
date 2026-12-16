@@ -47,7 +47,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         initPrefs(this)
         AndroidHost.init(this)
-        createApprovalsChannel()
+        createChannels()
         val host = Holder.host(applicationContext)
         val updates = Holder.updates(applicationContext)
         deliver(intent)
@@ -81,24 +81,42 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * «Согласования»: the channel the server's push names (`android.notification.channelId`, layers/app-openpost-mobile-api)
-     * and the manifest's default. High importance — something waits for a person. Created at every start: idempotent, and
-     * the way a name is corrected once the language is known.
+     * The channels the server's pushes name (`android.notification.channelId`, layers/app-openpost-mobile-api/lib/push):
+     * one per kind of event, so the phone's settings can mute what is noise to this person. «Согласования» is also the
+     * manifest's default. Created at every start: idempotent, and the way a name is corrected once the language is known
+     * (the importance a person changed stays theirs — Android ignores it for an existing channel).
      */
-    private fun createApprovalsChannel() {
+    private fun createChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val ru = java.util.Locale.getDefault().language == "ru"
-        val channel = NotificationChannel(
-            APPROVALS_CHANNEL,
-            if (ru) "Согласования" else "Approvals",
-            NotificationManager.IMPORTANCE_HIGH,
-        ).apply { description = if (ru) "Публикации, которые ждут вашего согласования" else "Publications waiting for your approval" }
-        getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
+        val high = NotificationManager.IMPORTANCE_HIGH
+        val quiet = NotificationManager.IMPORTANCE_DEFAULT
+        val channels = listOf(
+            Channel(APPROVALS_CHANNEL, high, "Согласования" to "Approvals", "Публикации, которые ждут вашего согласования" to "Publications waiting for your approval"),
+            Channel(QUESTIONS_CHANNEL, high, "Вопросы агента" to "Agent's questions", "Агент спросил и ждёт ответа" to "The agent asked and waits for an answer"),
+            Channel(ERRORS_CHANNEL, high, "Ошибки" to "Errors", "Публикация не удалась, задание не выполнено" to "A publication or a task failed"),
+            Channel(PUBLISHED_CHANNEL, quiet, "Опубликовано" to "Published", "Публикация вышла, задание агента выполнено" to "A publication is out, an agent's task is done"),
+            Channel(FEEDBACK_CHANNEL, quiet, "Отзывы и комментарии" to "Feedback", "Агент нашёл новые комментарии и отзывы" to "The agent found new comments and reviews"),
+        )
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        for (c in channels) {
+            manager.createNotificationChannel(
+                NotificationChannel(c.id, if (ru) c.name.first else c.name.second, c.importance).apply {
+                    description = if (ru) c.description.first else c.description.second
+                },
+            )
+        }
     }
 
+    private class Channel(val id: String, val importance: Int, val name: Pair<String, String>, val description: Pair<String, String>)
+
     private companion object {
-        /** Must match the server's `APPROVALS_CHANNEL` and the manifest's default channel. */
+        /** Must match the server's channel ids; «Согласования» is the manifest's default channel too. */
         const val APPROVALS_CHANNEL = "openpost-approvals"
+        const val QUESTIONS_CHANNEL = "openpost-questions"
+        const val ERRORS_CHANNEL = "openpost-errors"
+        const val PUBLISHED_CHANNEL = "openpost-published"
+        const val FEEDBACK_CHANNEL = "openpost-feedback"
     }
 
     /** One host per process, not per activity: a rotation must not rebuild every app. */

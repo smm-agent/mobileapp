@@ -98,22 +98,25 @@ public object OpLinks {
     public const val OPEN: String = "open"
 
     /**
-     * A notification's door: `openpost://app/openpost/notice?server=…&user=…&project=…&pub=…[&variant=…]`. The server
-     * sends it in a push; `conn` is this device's own name for a server and account, so the link names them by the
-     * server's address and the person's id instead, and the app finds its connection.
+     * A notification's door: `openpost://app/openpost/notice?server=…&user=…&project=…[&pub=…][&variant=…][&task=…]`.
+     * The server sends it in a push; `conn` is this device's own name for a server and account, so the link names them
+     * by the server's address and the person's id instead, and the app finds its connection. A link with `task` (an
+     * agent's question, a failed or finished task, new feedback) opens the task, where it is answered; otherwise the
+     * publication (approvals, published, not published).
      */
     public const val NOTICE: String = "notice"
 
     /** The `conn` a link not yet resolved carries in its path (`c/~/p/…`): no connection is called that. */
     public const val UNRESOLVED: String = "~"
 
-    /** The route `notice` opens, as `OpenPostConfig.at`: the publication, with who it is for in the query. */
+    /** The route `notice` opens, as `OpenPostConfig.at`: the task or the publication, with who it is for in the query. */
     public fun noticeAt(q: Map<String, String>): String? {
         val project = q["project"]?.takeIf { it.isNotBlank() } ?: return null
+        val who = query("server" to q["server"], "user" to q["user"])
+        q["task"]?.takeIf { it.isNotBlank() }?.let { task -> return "c/$UNRESOLVED/p/${encode(project)}/tasks/${encode(task)}$who" }
         val pub = q["pub"]?.takeIf { it.isNotBlank() } ?: return null
         val variant = q["variant"]?.takeIf { it.isNotBlank() }
-        return "c/$UNRESOLVED/p/${encode(project)}/pub/${encode(pub)}" + (variant?.let { "/${encode(it)}" } ?: "") +
-            query("server" to q["server"], "user" to q["user"])
+        return "c/$UNRESOLVED/p/${encode(project)}/pub/${encode(pub)}" + (variant?.let { "/${encode(it)}" } ?: "") + who
     }
 
     public const val EDITS: String = "edits"
