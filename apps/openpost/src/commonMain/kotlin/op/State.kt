@@ -19,6 +19,8 @@ class AppState(
     private val openEditor: (Route.InProject) -> Unit,
     /** The host's Settings — language, theme and, in the Android `github` build, «Обновления». */
     val openAppSettings: () -> Unit = {},
+    /** The phone's notifications; null in a host that has none (a test). */
+    val phonePush: openpost.contract.OpPhonePush? = null,
     /** The assistant of a connection, in its own app. */
     val openAssistant: (conn: String) -> Unit = {},
 ) {

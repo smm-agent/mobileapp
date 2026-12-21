@@ -65,6 +65,12 @@ class MainActivity : FragmentActivity() {
         Holder.updates(applicationContext)?.onForeground()
     }
 
+    /** The answer to the notification question: without it the host waits for ever and never asks or opens Settings again. */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        PushTransport.onPermissionResult(requestCode, grantResults)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

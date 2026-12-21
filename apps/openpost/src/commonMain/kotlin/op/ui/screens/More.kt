@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Bot
 import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Image
@@ -125,6 +126,7 @@ fun MoreScreen(r: Route.More) {
             item("settings", tr("Настройки проекта"), Lucide.Settings, section("settings"))
             item("profile", tr("Профиль"), Lucide.User, section("profile"))
             item("connections", tr("Мои подключения"), Lucide.QrCode, Route.Connections())
+            item("notify", tr("Уведомления на телефоне"), Lucide.Bell, Route.NotifySettings)
             Line(
                 tr("Настройки приложения"), Modifier.mark("more:app-settings"), chevron = true,
                 leading = { Icon(Lucide.Smartphone, null, size = 20.dp) }, onClick = app.openAppSettings,

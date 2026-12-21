@@ -82,6 +82,7 @@ internal class OpenPostInstance(
         onPath = { remember() },
         openEditor = ::openEditor,
         openAppSettings = { runtime.navigation.openSettings() },
+        phonePush = runtime.service(openpost.contract.OpPhonePush.Key),
         openAssistant = ::openAssistant,
     )
 

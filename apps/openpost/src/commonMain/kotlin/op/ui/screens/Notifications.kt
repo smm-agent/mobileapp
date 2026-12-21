@@ -5,6 +5,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import op.LocalApp
@@ -20,6 +21,9 @@ import op.ui.parts.Top
 import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Smartphone
+import cx.m42.superizer.kit.Button
+import cx.m42.superizer.push.PushPermission
+import kotlinx.coroutines.launch
 import openpost.data.Notification
 
 private fun kindGroup(kind: String): String = when (kind) {
@@ -68,19 +72,34 @@ fun NotificationsScreen(r: Route.Notifications) {
     }
 }
 
-/** 29 — what the phone notifies about; the permission and the sound are the app's settings (the host's «Notifications»). */
+/** 29 — what the phone notifies about, whether it may, and the button that turns it on. */
 @Composable
 fun NotifySettingsScreen() {
     val app = LocalApp.current
+    val push = app.phonePush
+    val scope = rememberCoroutineScope()
+    val permission = push?.permission?.collectAsState()?.value ?: PushPermission.Unavailable
     Screen {
         Top(tr("Настройки уведомлений"))
         op.ui.kit.EmptyState(
             com.composables.icons.lucide.Lucide.Bell,
-            tr("Уведомление о согласовании"),
-            tr("Телефон сообщит, когда публикация ждёт согласования: владельцу проекта и администраторам. Всё остальное — в ленте уведомлений."),
-        )
+            when (permission) {
+                PushPermission.Granted -> tr("Уведомления включены")
+                PushPermission.Off, PushPermission.Blocked -> tr("Уведомления выключены")
+                PushPermission.Unavailable -> tr("Уведомления недоступны в этой сборке")
+            },
+            tr("Телефон сообщит, когда публикация ждёт согласования, агент задал вопрос, что-то вышло или не удалось."),
+        ) {
+            // Always here, whatever the answer was: the question, or the phone's settings once it cannot be asked.
+            Button(
+                if (permission == PushPermission.Off || permission == PushPermission.Unavailable) tr("Включить уведомления") else tr("Открыть настройки телефона"),
+                onClick = { scope.launch { push?.enable() } },
+                modifier = Modifier.mark("notify:enable"),
+                enabled = permission != PushPermission.Unavailable,
+            )
+        }
         op.ui.parts.Line(
-            tr("Разрешение и звук"), Modifier.mark("notify:app-settings"), chevron = true,
+            tr("Настройки приложения"), Modifier.mark("notify:app-settings"), chevron = true,
             leading = { cx.m42.superizer.kit.Icon(com.composables.icons.lucide.Lucide.Smartphone, null, size = 20.dp) }, onClick = app.openAppSettings,
         )
     }

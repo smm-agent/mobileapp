@@ -11,17 +11,23 @@ import cx.m42.superizer.LanguageOption
 import cx.m42.superizer.Superizer
 import cx.m42.superizer.SuperizerContract
 import cx.m42.superizer.host.build
+import cx.m42.superizer.host.platform.PlatformLifecycle
 import cx.m42.superizer.host.platform.currentPlatform
 import cx.m42.superizer.host.push.PlatformPushControl
+import cx.m42.superizer.host.storage.SafePrefs
 import cx.m42.superizer.kit.KitAccent
 import cx.m42.superizer.kit.kitTypography
+import cx.m42.superizer.push.PushPermission
 import cx.m42.superizer.runtime.HostInfo
+import cx.m42.superizer.runtime.HostLifecycle
 import cx.m42.superizer.ui.shell.HostTheme
 import cx.m42.superizer.ui.shell.SuperizerShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import op.OpenPostApp
 import op.assistant.AssistantApp
@@ -30,6 +36,7 @@ import op.photo.PhotoEditorApp
 import openpost.contract.OP_SCHEME
 import openpost.contract.OpApps
 import openpost.contract.OpLinks
+import openpost.contract.OpPhonePush
 import openpost.contract.OpSession
 import openpost.data.MobileApi
 import openpost.data.OpClient
@@ -54,6 +61,16 @@ class OpenPostHost(
     val session: Session = Session(store, MobileApi(http), deviceName, platform)
     val client: OpClient = OpClient(session, http)
 
+    /** Asked by OpenPost's screens, which open after [superizer] is made. */
+    private val phonePush = object : OpPhonePush {
+        override val permission: StateFlow<PushPermission> get() = superizer.push.permission
+        override suspend fun enable() {
+            // The host does nothing once it is granted; the button still leads somewhere: sound, banners, off.
+            if (superizer.push.permission.value == PushPermission.Granted) PlatformPushControl.openSettings()
+            else superizer.push.enable()
+        }
+    }
+
     val superizer: Superizer = Superizer.build(scope) {
         host(HostInfo("OpenPost", "0.1.0", "dev", currentPlatform(), SuperizerContract.VERSION, debug = debug))
         scheme(OP_SCHEME)
@@ -67,6 +84,7 @@ class OpenPostHost(
         reopenLastApp()
         service(OpSession.Key, session as OpSession)
         service(OpClient.Key, client)
+        service(OpPhonePush.Key, phonePush)
         platformSections.forEach { hostSection(it) }
     }
 
@@ -74,6 +92,14 @@ class OpenPostHost(
     private val pushRegistered = mutableSetOf<String>()
 
     init {
+        // The host asks the system's question only when OpenPost is opened for the first time ever. An install that was
+        // opened before its build had push has that moment behind it and was never asked: ask at this start. A first
+        // opening is left to the host, or a refusal there would be followed by a second question from here.
+        if (OpApps.OpenPost in superizer.push.used.value) scope.launch {
+            PlatformLifecycle.state.first { it == HostLifecycle.Foreground }
+            val neverAsked = PlatformPushControl.permission() == PushPermission.Off && SafePrefs.get(PUSH_ASKED) == null
+            if (neverAsked) superizer.push.enable()
+        }
         // The host wakes FCM when the person first opens OpenPost (PushUse.Alerts) and publishes the token here.
         // Each server only knows its own sign-in of this device, so every signed-in connection is told the token —
         // now, when a connection is added, and when FCM rotates it. `collectLatest`: a newer token or list supersedes
@@ -90,6 +116,14 @@ class OpenPostHost(
                     }
                 }
         }
+    }
+
+    private companion object {
+        /**
+         * Superizer's own mark (`NotificationPermission.android.kt`) that Android's question was shown: there `Off` also
+         * means «refused once». iOS needs no mark — `Off` is only «never asked».
+         */
+        const val PUSH_ASKED = "host.push.asked"
     }
 
     /** Retried a few times while the server cannot be reached; given up on when the sign-in is gone (the connection then asks to sign in again). */
