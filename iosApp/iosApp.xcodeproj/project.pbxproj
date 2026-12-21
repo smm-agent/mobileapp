@@ -19,6 +19,8 @@
 		1C0000000000000000000064 /* EditorPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000044 /* EditorPanels.swift */; };
 		1C0000000000000000000065 /* EditorDialogs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000045 /* EditorDialogs.swift */; };
 		1C0000000000000000000066 /* VideoEditorViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C0000000000000000000046 /* VideoEditorViewController.swift */; };
+		1A0000000000000000000054 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000071 /* FirebaseCore */; };
+		1A0000000000000000000055 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000072 /* FirebaseMessaging */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -56,6 +58,8 @@
 		1C0000000000000000000044 /* EditorPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorPanels.swift; sourceTree = "<group>"; };
 		1C0000000000000000000045 /* EditorDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorDialogs.swift; sourceTree = "<group>"; };
 		1C0000000000000000000046 /* VideoEditorViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditorViewController.swift; sourceTree = "<group>"; };
+		1A0000000000000000000047 /* iosApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iosApp.entitlements; sourceTree = "<group>"; };
+		1A0000000000000000000048 /* iosAppDebug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = iosAppDebug.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -63,6 +67,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1A0000000000000000000054 /* FirebaseCore in Frameworks */,
+				1A0000000000000000000055 /* FirebaseMessaging in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -105,6 +111,8 @@
 				1A0000000000000000000043 /* Info.plist */,
 				1A0000000000000000000045 /* Assets.xcassets */,
 				1A0000000000000000000046 /* PrivacyInfo.xcprivacy */,
+				1A0000000000000000000047 /* iosApp.entitlements */,
+				1A0000000000000000000048 /* iosAppDebug.entitlements */,
 			);
 			path = iosApp;
 			sourceTree = "<group>";
@@ -158,12 +166,17 @@
 				1A0000000000000000000060 /* Sources */,
 				1A0000000000000000000061 /* Frameworks */,
 				1A0000000000000000000062 /* Resources */,
+				1A0000000000000000000064 /* Copy Firebase Config */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
 			name = iosApp;
+			packageProductDependencies = (
+				1A0000000000000000000071 /* FirebaseCore */,
+				1A0000000000000000000072 /* FirebaseMessaging */,
+			);
 			productName = iosApp;
 			productReference = 1A0000000000000000000011 /* OpenPost.app */;
 			productType = "com.apple.product-type.application";
@@ -193,6 +206,9 @@
 				Base,
 			);
 			mainGroup = 1A0000000000000000000002;
+			packageReferences = (
+				1A0000000000000000000070 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			productRefGroup = 1A0000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -234,6 +250,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "if [ \"YES\" = \"$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED\" ]; then\n  echo \"Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \\\"YES\\\"\"\n  exit 0\nfi\ncd \"$SRCROOT/..\"\n./gradlew :composeApp:embedAndSignAppleFrameworkForXcode\n";
+		};
+		1A0000000000000000000064 /* Copy Firebase Config */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Firebase Config";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "# GoogleService-Info.plist is a per-deployment secret and is not in the repository (CI writes it\n# from GOOGLE_SERVICE_INFO_PLIST_BASE64). Copied when present rather than listed as a resource, so a\n# clone without it still builds: push is then inert, as on an Android build with no google-services.json.\nsrc=\"$SRCROOT/iosApp/GoogleService-Info.plist\"\nif [ -f \"$src\" ]; then\n  cp \"$src\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/\"\nelse\n  echo \"warning: no iosApp/GoogleService-Info.plist - push notifications are inert in this build\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -412,6 +447,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 1A0000000000000000000044 /* Config.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iosApp/iosAppDebug.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -438,6 +474,7 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 1A0000000000000000000044 /* Config.xcconfig */;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = iosApp/iosApp.entitlements;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				FRAMEWORK_SEARCH_PATHS = (
@@ -491,6 +528,30 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		1A0000000000000000000070 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 11.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1A0000000000000000000071 /* FirebaseCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A0000000000000000000070 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCore;
+		};
+		1A0000000000000000000072 /* FirebaseMessaging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1A0000000000000000000070 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseMessaging;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 	};
 	rootObject = 1A0000000000000000000001 /* Project object */;

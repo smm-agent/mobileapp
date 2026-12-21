@@ -169,6 +169,8 @@ jobs:
       # above in a minute, not after twenty minutes of compiling (run 47600430766 lost those to a missing
       # ExportOptions.plist).
       - uses: ./.github/actions/ios-prepare
+        with:
+          google_service_info_plist_base64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_BASE64 }}
         if: steps.gate.outputs.ready == 'true'
 
       # The build number is the run number, so every upload is a new build.

@@ -10,7 +10,7 @@ import platform.UIKit.UIViewController
 
 /** One host per process, not per controller: SwiftUI may make a second controller on a scene reconnect. */
 @OptIn(ExperimentalNativeApi::class)
-private val host: OpenPostHost by lazy {
+internal val host: OpenPostHost by lazy {
     OpenPostHost(
         CoroutineScope(SupervisorJob() + Dispatchers.Main),
         IosSessionStore(),

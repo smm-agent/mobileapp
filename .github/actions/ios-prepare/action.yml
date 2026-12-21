@@ -4,9 +4,29 @@
 name: ios-prepare
 description: Set up Java, Gradle and ~/.konan, link the Kotlin framework for Release on a device
 
+inputs:
+  google_service_info_plist_base64:
+    description: Base64 of GoogleService-Info.plist (Firebase openpost-c8864); empty leaves push inert
+    required: false
+    default: ''
+
 runs:
   using: composite
   steps:
+    # The Firebase config is a per-deployment secret, not in the repository (.gitignore). The app's
+    # "Copy Firebase Config" build phase bundles it when it is here; without it the build still works and
+    # push is inert, as on an Android build with no google-services.json.
+    - name: Firebase config
+      shell: bash
+      env:
+        PLIST: ${{ inputs.google_service_info_plist_base64 }}
+      run: |
+        if [ -n "$PLIST" ]; then
+          echo "$PLIST" | base64 --decode > iosApp/iosApp/GoogleService-Info.plist
+        else
+          echo "::warning::GOOGLE_SERVICE_INFO_PLIST_BASE64 is not set — push is inert in this build"
+        fi
+
     # Which Xcode the runner image chose, at the top of the log rather than inferred from it.
     - name: Xcode
       shell: bash

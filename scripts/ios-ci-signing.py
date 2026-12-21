@@ -52,6 +52,9 @@ def main(profile_path, identity_sha1, identity_name):
         problems.append(f"it is for {app_id or 'no App ID'}, not {team}.{bundle}")
     if "ProvisionedDevices" in profile or entitlements.get("get-task-allow"):
         problems.append("it is a development or ad-hoc profile; TestFlight takes an App Store one")
+    if entitlements.get("aps-environment") != "production":
+        problems.append("the App ID has no Push Notifications; turn it on, then make the profile again "
+                        "(docs: tools/ios-testflight `asc setup --push`)")
     certificates = {hashlib.sha1(c).hexdigest().upper() for c in profile.get("DeveloperCertificates", [])}
     if identity_sha1.upper() not in certificates:
         problems.append(f"it was made for another certificate than the one in the .p12 ({identity_name})")

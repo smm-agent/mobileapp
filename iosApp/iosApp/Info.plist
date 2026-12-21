@@ -81,6 +81,17 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<!--
+	  Firebase mints no token until OpenPost is opened: Superizer's PushTransport.activate() turns auto-init on
+	  (iosApp/iOSApp.swift, FirebaseTopics.activate), as on Android (firebase_messaging_auto_init_enabled = false).
+	-->
+	<key>FirebaseMessagingAutoInitEnabled</key>
+	<false/>
+	<!-- Data messages: a push that updates the app without drawing anything. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
