@@ -8,11 +8,13 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import openpost.contract.OpConnection
@@ -52,6 +54,13 @@ class OpStore(
 
     var loadedOnce by mutableStateOf(false)
         private set
+
+    /** A pull to refresh is in flight: the indicator stays until what was asked for has arrived. */
+    var pulling by mutableStateOf(false)
+        private set
+
+    /** The screens' loads running right now ([rememberLoad]). */
+    var loads by mutableIntStateOf(0)
 
     fun connection(id: String): OpConnection? = session.connections.value.firstOrNull { it.id == id }
 
@@ -132,6 +141,24 @@ class OpStore(
         scope.launch { refreshInbox() }
     }
 
+    /** A pull to refresh: the same reload as [changed], watched to its end. */
+    fun pull() {
+        if (pulling) return
+        pulling = true
+        version++
+        scope.launch {
+            try {
+                coroutineScope {
+                    launch { refreshProjects() }
+                    launch { refreshInbox() }
+                }
+                snapshotFlow { loads }.first { it == 0 }
+            } finally {
+                pulling = false
+            }
+        }
+    }
+
     suspend fun refreshProjects() = coroutineScope {
         session.connections.value.map { c -> async { loadProjects(c.id) } }.awaitAll()
         loadedOnce = true
@@ -166,7 +193,12 @@ fun <T> rememberLoad(vararg keys: Any?, block: suspend () -> Result<T>): Loaded<
     var nonce by remember(*keys) { mutableIntStateOf(0) }
     LaunchedEffect(*keys, store.version, nonce) {
         loading = true
-        block().onSuccess { value = it; error = null }.onFailure { error = it }
+        store.loads++
+        try {
+            block().onSuccess { value = it; error = null }.onFailure { error = it }
+        } finally {
+            store.loads--
+        }
         loading = false
     }
     return Loaded(value, error, loading) { nonce++ }

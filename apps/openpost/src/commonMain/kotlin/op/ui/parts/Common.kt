@@ -39,6 +39,7 @@ import cx.m42.superizer.kit.Kit
 import cx.m42.superizer.kit.Text
 import cx.m42.superizer.kit.TextVariant
 import op.LocalApp
+import op.LocalStore
 import op.detail
 import op.ui.kit.VariantStatus
 import op.ui.kit.TaskStatus
@@ -51,6 +52,7 @@ import op.theme.Op
 import op.theme.Type
 import op.ui.kit.Page
 import op.ui.kit.PageWidth
+import op.ui.kit.PullToRefresh
 import op.ui.kit.Tone
 import op.ui.kit.color
 import op.ui.kit.compact
@@ -63,7 +65,8 @@ import op.ui.kit.tap
 @Composable
 fun Screen(width: PageWidth = PageWidth.Default, bottom: (@Composable RowScope.() -> Unit)? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth().then(modifier)) { Page(width, content = content) }
+        val store = LocalStore.current
+        PullToRefresh(store.pulling, store::pull, Modifier.weight(1f).fillMaxWidth().then(modifier)) { Page(width, content = content) }
         if (bottom != null) ActionBar(content = bottom)
     }
 }
