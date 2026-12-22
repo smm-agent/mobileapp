@@ -3,6 +3,8 @@ package op
 import kotlinx.serialization.json.Json
 import op.ui.screens.freeAccounts
 import op.ui.screens.languageName
+import op.ui.screens.pickedAccounts
+import op.ui.screens.pickedFormat
 import op.ui.screens.startFormat
 import openpost.data.Account
 import openpost.data.AdaptPlan
@@ -20,6 +22,26 @@ class AddPlatformTest {
         val p = Publication("p", variants = listOf(Variant("v1", accountId = "a")))
         assertEquals(listOf("b"), freeAccounts(listOf(a, b), p).map { it.id })
         assertTrue(freeAccounts(listOf(a), p).isEmpty())
+    }
+
+    @Test
+    fun theFirstFreePlatformIsPickedUntilThePersonPicksSeveral() {
+        val free = listOf(Account("a"), Account("b"), Account("c"))
+        assertEquals(listOf("a"), pickedAccounts(free, null).map { it.id })
+        assertEquals(listOf("a", "c"), pickedAccounts(free, setOf("c", "a")).map { it.id })
+        assertTrue(pickedAccounts(free, emptySet()).isEmpty())
+        assertTrue(pickedAccounts(emptyList(), null).isEmpty())
+    }
+
+    @Test
+    fun severalPlatformsEachKeepTheFormatTappedUnderTheirCard() {
+        val bsky = Account("b", formats = listOf("post", "thread", "video"))
+        val tg = Account("t", formats = listOf("post"))
+        assertEquals("video", pickedFormat(bsky, mapOf("b" to "video"), "post"))
+        assertEquals("post", pickedFormat(tg, mapOf("b" to "video"), "post"))
+        // A tap on a format the platform no longer has falls back to the start format.
+        assertEquals("post", pickedFormat(tg, mapOf("t" to "short"), "short"))
+        assertEquals("thread", pickedFormat(bsky, emptyMap(), "thread"))
     }
 
     @Test

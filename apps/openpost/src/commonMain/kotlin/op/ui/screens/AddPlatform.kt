@@ -18,8 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import cx.m42.superizer.kit.Icon
 import cx.m42.superizer.kit.Input
 import cx.m42.superizer.kit.Kit
 import cx.m42.superizer.kit.Text
@@ -75,6 +77,14 @@ internal fun freeAccounts(all: List<Account>, p: Publication): List<Account> {
     return all.filter { it.id !in used }
 }
 
+/** The accounts picked in the list: the ids tapped on, or the first free one until the person taps. */
+internal fun pickedAccounts(free: List<Account>, chosen: Set<String>?): List<Account> =
+    chosen?.let { s -> free.filter { it.id in s } } ?: listOfNotNull(free.firstOrNull())
+
+/** The format each picked platform gets when several are added: the one the person tapped, else [startFormat]. */
+internal fun pickedFormat(account: Account, tapped: Map<String, String>, openFormat: String): String =
+    tapped[account.id]?.takeIf { it in account.formats.orEmpty().ifEmpty { listOf("post") } } ?: startFormat(account, openFormat)
+
 /** The format a new platform starts with: the open one's when the platform has it, else the platform's first. */
 internal fun startFormat(account: Account?, openFormat: String): String {
     val formats = account?.formats.orEmpty().ifEmpty { listOf("post") }
@@ -85,6 +95,8 @@ internal fun startFormat(account: Account?, openFormat: String): String {
  * «+ Площадка»: another platform for the publication — a new variant that is approved on its own. It can start as
  * a copy of the open one, be sent for review at once, and be given to the agent to translate, to remake into
  * another frame, or to follow the person's note. A view of the publication's route, so it has its own link.
+ * Several platforms can be picked at once: each gets its own variant, in the format asked under its card and in
+ * its own language, with the edits and chunks the server offers by default (the per-item list is for one platform).
  */
 @Composable
 fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: () -> Unit) {
@@ -92,10 +104,14 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
     val store = LocalStore.current
     val l = rememberLoad(r.conn, p.projectId) { store.client.accounts(r.conn, p.projectId) }
     val free = l.value?.let { freeAccounts(it, p) }.orEmpty()
-    var chosen by remember { mutableStateOf<String?>(null) }
-    val account = free.firstOrNull { it.id == chosen } ?: free.firstOrNull()
+    var chosen by remember { mutableStateOf<Set<String>?>(null) }
+    val picked = pickedAccounts(free, chosen)
+    val many = picked.size > 1
+    val account = picked.firstOrNull()
     val formats = account?.formats.orEmpty().ifEmpty { listOf("post") }
     var pickedFormat by remember(account?.id) { mutableStateOf<String?>(null) }
+    // Several platforms: the format tapped under each card, by account id.
+    var formatsTapped by remember { mutableStateOf(emptyMap<String, String>()) }
     val format = pickedFormat?.takeIf { it in formats } ?: startFormat(account, open.format)
     val language = account?.language?.takeIf { it.isNotBlank() }
     // The server looks through every platform of the publication: the closest approved variant is the base, and the
@@ -108,7 +124,8 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
     var copy by remember { mutableStateOf(true) }
     var submit by remember { mutableStateOf(false) }
     // On by default when the platform speaks another language than the base.
-    var adapt by remember(account?.id, source?.variantId) { mutableStateOf(language != null && language != source?.language) }
+    // Several platforms: on, each one is adapted only when its language differs from its base.
+    var adapt by remember(account?.id, source?.variantId, many) { mutableStateOf(many || (language != null && language != source?.language)) }
     var frame by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -125,7 +142,8 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
     val baseMedia = p.variants.firstOrNull { it.id == source?.variantId }?.let { b -> b.revisions.firstOrNull { it.id == b.approvedRevisionId }?.mediaIds ?: b.mediaIds } ?: mediaIds
     val hasMedia = baseMedia.isNotEmpty()
     val carried = items.count(::on)
-    val task = adapt || (hasMedia && frame.isNotEmpty()) || note.isNotBlank() || carried > 0
+    val task = if (many) (adapt && picked.any { !it.language.isNullOrBlank() }) || (hasMedia && frame.isNotEmpty()) || note.isNotBlank()
+    else adapt || (hasMedia && frame.isNotEmpty()) || note.isNotBlank() || carried > 0
     val needs = FORMAT_ASPECT[format]
 
     Dialog(
@@ -135,7 +153,31 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
                 val a = account ?: return@DialogActions
                 busy = true
                 store.scope.launch {
-                    if (task && source != null) {
+                    if (many) {
+                        // One by one: a platform that fails is reported, the others are still added.
+                        var first: String? = null
+                        var added = 0
+                        var tasks = 0
+                        for (b in picked) {
+                            val f = pickedFormat(b, formatsTapped, open.format)
+                            val lang = b.language?.takeIf { it.isNotBlank() }
+                            val pl = store.client.adaptPlan(r.conn, p.id, b.id, f).getOrNull()
+                            val translate = adapt && lang != null && lang != pl?.source?.language
+                            val withTask = translate || (hasMedia && frame.isNotEmpty()) || note.isNotBlank() || pl?.items.orEmpty().any { it.include }
+                            val made = if (withTask && pl?.source != null) {
+                                store.client.adaptVariant(r.conn, p.id, b.id, f, translate, frame.takeIf { hasMedia && it.isNotEmpty() }, note.trim().ifEmpty { null }, emptyList(), emptyList())
+                                    .map { tasks++; it.variant.id }
+                            } else {
+                                store.client.addVariant(r.conn, p.id, b.id, if (copy) text else "", if (copy) title else null, if (copy) mediaIds else emptyList(), submit, f).map { it.id }
+                            }
+                            made.onSuccess { first = first ?: it; added++ }.onFailure { app.toasts.error(it) }
+                        }
+                        if (first != null) {
+                            store.changed()
+                            app.go(r.copy(net = first, view = null))
+                            app.toast(tr("Добавлено площадок: {0}", added), if (tasks > 0) tr("Агент получил задание и вернёт вариант на согласование") else null)
+                        } else busy = false
+                    } else if (task && source != null) {
                         store.client.adaptVariant(
                             r.conn, p.id, a.id, format, adapt, frame.takeIf { hasMedia && it.isNotEmpty() }, note.trim().ifEmpty { null },
                             items.filter { !it.include && on(it) }.map { it.key }, items.filter { it.include && !on(it) }.map { it.key },
@@ -160,16 +202,17 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
                 Text(tr("Все площадки проекта уже есть в публикации."), style = Type.caption, color = Kit.colors.mutedForeground)
                 return@Loads
             }
-            Label(tr("Площадка"))
+            Label(tr("Площадки"))
+            if (free.size > 1) Text(tr("Можно выбрать несколько."), style = Type.caption, color = Kit.colors.mutedForeground)
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 free.forEach { a ->
-                    val on = a.id == account?.id
+                    val on = picked.any { it.id == a.id }
                     val shape = RoundedCornerShape(12.dp)
                     Row(
                         Modifier.fillMaxWidth().mark("add-net:${a.id}").clip(shape)
                             .border(if (on) 2.dp else 1.dp, if (on) Op.colors.brand else Kit.colors.border, shape)
                             .background(if (on) Op.colors.brandSoft else Kit.colors.card)
-                            .tap { chosen = a.id }.padding(horizontal = 10.dp, vertical = 8.dp),
+                            .tap { val ids = picked.map { it.id }.toSet(); chosen = if (on) ids - a.id else ids + a.id }.padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -181,54 +224,76 @@ fun AddPlatformDialog(r: Route.Pub, p: Publication, open: Variant, onDismiss: ()
                                 style = Type.caption, color = Kit.colors.mutedForeground,
                             )
                         }
+                        if (on) Icon(Lucide.Check, null, size = 18.dp, tint = Op.colors.brand)
+                    }
+                    // Several picked: the format is asked under each card, as it is for one platform.
+                    if (on && many) {
+                        val f = pickedFormat(a, formatsTapped, open.format)
+                        ChipRow(Modifier.mark("add-formats:${a.id}")) {
+                            a.formats.orEmpty().ifEmpty { listOf("post") }.forEach { x ->
+                                Chip(formatLabel(x), x == f, { formatsTapped = formatsTapped + (a.id to x) }, Modifier.mark("add-format:${a.id}:$x"))
+                            }
+                        }
                     }
                 }
             }
-            if (formats.isNotEmpty()) {
-                Label(tr("Формат"))
-                ChipRow { formats.forEach { f -> Chip(formatLabel(f), f == format, { pickedFormat = f }, Modifier.mark("add-format:$f")) } }
-            }
-            Label(tr("Как начать"))
-            // A column, not a scrolling row: «Адаптировать» is on by default and must not hide off the edge.
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.Start) {
-                Chip(tr("Скопировать текст и медиа"), copy || task, { copy = !copy }, Modifier.mark("add-copy"))
-                Chip(tr("Сразу на согласование"), submit || task, { submit = !submit }, Modifier.mark("add-submit"))
-                if (language != null) Chip(tr("Адаптировать на язык: {0}", tr(languageName(language))), adapt, { adapt = !adapt }, Modifier.mark("add-adapt"))
-            }
-            Label(tr("Что попадёт в задание агенту"))
-            if (planLoad.loading && plan == null) Text(tr("Смотрю остальные площадки публикации…"), style = Type.caption, color = Kit.colors.mutedForeground)
-            if (source != null) Text(
-                tr("Основа: вариант «{0}»{1}.", source.name, if (source.approved) tr(", утверждённая версия") else tr(" (утверждённых вариантов нет)")),
-                style = Type.caption, color = Kit.colors.mutedForeground, modifier = Modifier.mark("add-source"),
-            )
-            if (plan != null && items.isEmpty()) Text(tr("Правок и чанков на других площадках нет."), style = Type.caption, color = Kit.colors.mutedForeground)
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.forEach { i ->
-                    val checked = on(i)
-                    val dim = !i.include && !checked
-                    Column(Modifier.fillMaxWidth().mark("add-item:${i.key}")) {
-                        Chip(
-                            (if (i.kind == "chunk") tr("Чанк") else tr("Правка")) + " «${i.title}»" + if (i.translate && checked) " · " + tr("перевести") else "",
-                            checked, { flips = flips + (i.key to !checked) }, Modifier.mark("add-item-toggle:${i.key}"),
-                        )
-                        val sub = listOfNotNull(
-                            i.detail.takeIf { it.isNotBlank() },
-                            i.from.takeIf { it.isNotEmpty() }?.let { tr("Для: {0}", it.joinToString(", ")) },
-                            i.reason?.let { if (i.include) it else tr("не включено: {0}", it) },
-                        ).joinToString(" · ")
-                        Text(sub, style = Type.caption, color = if (dim) Kit.colors.mutedForeground.copy(alpha = 0.7f) else Kit.colors.mutedForeground)
+            if (picked.isEmpty()) return@Loads
+            if (many) {
+                Label(tr("Как начать"))
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.Start) {
+                    Chip(tr("Скопировать текст и медиа"), copy || task, { copy = !copy }, Modifier.mark("add-copy"))
+                    Chip(tr("Сразу на согласование"), submit || task, { submit = !submit }, Modifier.mark("add-submit"))
+                    Chip(tr("Адаптировать на язык каждой площадки"), adapt, { adapt = !adapt }, Modifier.mark("add-adapt"))
+                }
+                Text(tr("Формат — под каждой площадкой. Правки и чанки других площадок попадут в задание, как предложит сервер."), style = Type.caption, color = Kit.colors.mutedForeground)
+                if (picked.any { it.language.isNullOrBlank() }) Text(tr("У некоторых площадок не указан язык — задайте его на странице «Площадки»."), style = Type.caption, color = Kit.colors.mutedForeground)
+            } else {
+                if (formats.isNotEmpty()) {
+                    Label(tr("Формат"))
+                    ChipRow { formats.forEach { f -> Chip(formatLabel(f), f == format, { pickedFormat = f }, Modifier.mark("add-format:$f")) } }
+                }
+                Label(tr("Как начать"))
+                // A column, not a scrolling row: «Адаптировать» is on by default and must not hide off the edge.
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.Start) {
+                    Chip(tr("Скопировать текст и медиа"), copy || task, { copy = !copy }, Modifier.mark("add-copy"))
+                    Chip(tr("Сразу на согласование"), submit || task, { submit = !submit }, Modifier.mark("add-submit"))
+                    if (language != null) Chip(tr("Адаптировать на язык: {0}", tr(languageName(language))), adapt, { adapt = !adapt }, Modifier.mark("add-adapt"))
+                }
+                Label(tr("Что попадёт в задание агенту"))
+                if (planLoad.loading && plan == null) Text(tr("Смотрю остальные площадки публикации…"), style = Type.caption, color = Kit.colors.mutedForeground)
+                if (source != null) Text(
+                    tr("Основа: вариант «{0}»{1}.", source.name, if (source.approved) tr(", утверждённая версия") else tr(" (утверждённых вариантов нет)")),
+                    style = Type.caption, color = Kit.colors.mutedForeground, modifier = Modifier.mark("add-source"),
+                )
+                if (plan != null && items.isEmpty()) Text(tr("Правок и чанков на других площадках нет."), style = Type.caption, color = Kit.colors.mutedForeground)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items.forEach { i ->
+                        val checked = on(i)
+                        val dim = !i.include && !checked
+                        Column(Modifier.fillMaxWidth().mark("add-item:${i.key}")) {
+                            Chip(
+                                (if (i.kind == "chunk") tr("Чанк") else tr("Правка")) + " «${i.title}»" + if (i.translate && checked) " · " + tr("перевести") else "",
+                                checked, { flips = flips + (i.key to !checked) }, Modifier.mark("add-item-toggle:${i.key}"),
+                            )
+                            val sub = listOfNotNull(
+                                i.detail.takeIf { it.isNotBlank() },
+                                i.from.takeIf { it.isNotEmpty() }?.let { tr("Для: {0}", it.joinToString(", ")) },
+                                i.reason?.let { if (i.include) it else tr("не включено: {0}", it) },
+                            ).joinToString(" · ")
+                            Text(sub, style = Type.caption, color = if (dim) Kit.colors.mutedForeground.copy(alpha = 0.7f) else Kit.colors.mutedForeground)
+                        }
                     }
                 }
+                if (language == null) Text(tr("У площадки не указан язык — задайте его на странице «Площадки»."), style = Type.caption, color = Kit.colors.mutedForeground)
             }
-            if (language == null) Text(tr("У площадки не указан язык — задайте его на странице «Площадки»."), style = Type.caption, color = Kit.colors.mutedForeground)
             if (hasMedia) {
                 Label(tr("Переделать кадр"))
                 ChipRow {
                     Chip(tr("Как есть"), frame.isEmpty(), { frame = "" }, Modifier.mark("add-frame:none"))
                     REFRAMES.forEach { (ratio, _) -> Chip(ratio, frame == ratio, { frame = ratio }, Modifier.mark("add-frame:$ratio")) }
                 }
-                if (needs != null) Text(tr("Для формата «{0}» нужен кадр {1}.", formatLabel(format), needs), style = Type.caption, color = Kit.colors.mutedForeground)
-                if (frame.isNotEmpty() && needs != null && frame != needs) Text(
+                if (needs != null && !many) Text(tr("Для формата «{0}» нужен кадр {1}.", formatLabel(format), needs), style = Type.caption, color = Kit.colors.mutedForeground)
+                if (frame.isNotEmpty() && needs != null && frame != needs && !many) Text(
                     tr("Кадр {0} не подходит формату «{1}»: выберите {2}.", frame, formatLabel(format), needs), style = Type.caption, color = Kit.colors.destructive,
                 )
             }
