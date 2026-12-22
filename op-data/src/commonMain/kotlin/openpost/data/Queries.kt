@@ -94,6 +94,16 @@ public suspend fun OpClient.publications(conn: String, project: String, limit: I
     "publications", PublicationPage.serializer(), vars("p" to project, "l" to limit),
 )
 
+/**
+ * The variants of «Лента»: of one project, or — [project] null — of every project this account may see on the
+ * server. Newest first; the server gives at most 500 at a time.
+ */
+public suspend fun OpClient.feedVariants(conn: String, project: String?, status: List<String>, limit: Int = 200): Result<VariantPage> = query(
+    conn, "query(\$f: VariantFilterInput) { variants(filter: \$f) { total items { ${Gq.VARIANT} } } }",
+    "variants", VariantPage.serializer(),
+    vars("f" to vars(*listOfNotNull(project?.let { "projectId" to it }, "status" to status, "limit" to limit.coerceIn(1, 500)).toTypedArray())),
+)
+
 public suspend fun OpClient.variants(conn: String, project: String, status: List<String>, limit: Int = 100): Result<VariantPage> = query(
     conn, "query(\$f: VariantFilterInput) { variants(filter: \$f) { total items { ${Gq.VARIANT} } } }",
     "variants", VariantPage.serializer(), vars("f" to vars("projectId" to project, "status" to status, "limit" to limit)),

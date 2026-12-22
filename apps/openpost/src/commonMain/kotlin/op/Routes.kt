@@ -21,6 +21,29 @@ sealed interface Route {
     /** Adding a connection. [step]: scan | manual | password. A QR fills [server], [code] and [name]. */
     data class Connect(val step: String = "scan", val server: String? = null, val code: String? = null, val name: String? = null) : Route
 
+    /**
+     * «Лента» on the whole screen: [conn] and [project] null — every project of every connection (`feed`), else one
+     * project (`c/<conn>/p/<project>/feed`). The filters ([st] status, [fmt] format, [net] platform) sit in the query and
+     * every way into the feed opens it without them. [item] and [sheet] — the variant whose sheet is open:
+     * magic | revise | decline | filter (the filter sheet needs no variant).
+     */
+    data class Feed(
+        val conn: String? = null,
+        val project: String? = null,
+        val st: String? = null,
+        val fmt: String? = null,
+        val net: String? = null,
+        val item: String? = null,
+        val sheet: String? = null,
+    ) : Route
+
+    /**
+     * What waits for the person, one at a time on the whole screen, as stories: opened at [variant] of connection
+     * [vconn]. [conn] and [project] null — of every project (`stories/c/<vconn>/variant/<id>`), else of one
+     * (`c/<conn>/p/<project>/stories/variant/<id>`). [sheet]: magic | revise | decline.
+     */
+    data class Stories(val conn: String?, val project: String?, val vconn: String, val variant: String, val sheet: String? = null) : Route
+
     // ── one project of one connection ──
     sealed interface InProject : Route {
         val conn: String
@@ -83,6 +106,10 @@ fun Route.path(): String = when (this) {
     Route.NotifySettings -> "notifications/settings"
     is Route.Connections -> "connections" + query("item" to item)
     is Route.Connect -> "connect/$step" + query("server" to server?.let { OpLinks.encode(it) }, "code" to code, "name" to name?.let { OpLinks.encode(it) })
+    is Route.Feed -> (if (conn != null && project != null) "c/$conn/p/$project/feed" else "feed") +
+        query("st" to st, "fmt" to fmt, "net" to net, "item" to item, "sheet" to sheet)
+    is Route.Stories -> (if (conn != null && project != null) "c/$conn/p/$project/stories/variant/$variant" else "stories/c/$vconn/variant/$variant") +
+        query("sheet" to sheet)
     is Route.InProject -> "c/$conn/p/$project/" + when (this) {
         is Route.Home -> "home"
         is Route.Review -> "review" + query("f" to f, "revise" to revise)
@@ -108,6 +135,8 @@ fun parseRoute(path: String, fallback: Route): Route {
         val pr = p[3]
         val a = p.getOrNull(5)
         return when (p.getOrNull(4)) {
+            "feed" -> Route.Feed(c, pr, q["st"], q["fmt"], q["net"], q["item"], q["sheet"])
+            "stories" -> p.getOrNull(6)?.let { Route.Stories(c, pr, c, it, q["sheet"]) } ?: Route.Feed(c, pr)
             "review" -> Route.Review(c, pr, q["f"], q["revise"])
             "pub" -> when {
                 a == null -> Route.Review(c, pr)
@@ -136,6 +165,8 @@ fun parseRoute(path: String, fallback: Route): Route {
     return when (p.getOrNull(0)) {
         "projects" -> Route.Projects(q["f"])
         "summary" -> Route.Summary
+        "feed" -> Route.Feed(st = q["st"], fmt = q["fmt"], net = q["net"], item = q["item"], sheet = q["sheet"])
+        "stories" -> if (p.getOrNull(1) == "c" && p.size >= 5) Route.Stories(null, null, p[2], p[4], q["sheet"]) else Route.Feed()
         "notifications" -> if (p.getOrNull(1) == "settings") Route.NotifySettings else Route.Notifications(q["f"], q["kind"])
         "connections" -> Route.Connections(q["item"])
         "connect" -> Route.Connect(p.getOrNull(1) ?: "scan", q["server"]?.let(::percentDecode), q["code"], q["name"]?.let(::percentDecode))
@@ -166,7 +197,7 @@ fun Tab.route(conn: String, project: String): Route = when (this) {
 }
 
 /** Screens that take the whole window and draw no navigation of the app around themselves. */
-val Route.focused: Boolean get() = this is Route.Edits || (this is Route.Connect && step == "scan")
+val Route.focused: Boolean get() = this is Route.Edits || this is Route.Feed || this is Route.Stories || (this is Route.Connect && step == "scan")
 
 /**
  * A record opened from a list. On a phone it replaces the tab bar with its own actions and gets a way back in
@@ -188,6 +219,9 @@ fun Route.parent(conn: String, project: String): Route = when (this) {
     is Route.Section, is Route.Media, is Route.Plans -> Route.More((this as Route.InProject).conn, this.project)
     Route.NotifySettings -> Route.Notifications()
     is Route.Connect -> Route.Connections()
+    // The feed and the stories come back to the home they were opened from: a project's, or the summary of all.
+    is Route.Feed -> if (this.conn != null && this.project != null) Route.Home(this.conn, this.project) else Route.Summary
+    is Route.Stories -> if (this.conn != null && this.project != null) Route.Home(this.conn, this.project) else Route.Summary
     else -> Route.Home(conn, project)
 }
 
@@ -197,6 +231,8 @@ val Route.screen: String
         is Route.Edits -> "edits/$pub/$net"
         is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks" || view == "overview") "/$view" else ""
         is Route.Tasks -> "tasks"
+        // One screen whatever story is on it: leafing through them does not fill the trail of «back».
+        is Route.Stories -> "stories"
         else -> path().substringBefore('?')
     }
 

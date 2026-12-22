@@ -83,6 +83,8 @@ fun HomeScreen(conn: String, projectId: String) {
     }
     val phone = compact
     Page {
+        // At the very top, as a social network has them: what waits to be looked at, and the way into the feed.
+        StoriesShelf(conn, projectId)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(p.name, variant = if (phone) TextVariant.H2 else TextVariant.H1, maxLines = 1, overflow = TextOverflow.Ellipsis)

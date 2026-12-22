@@ -35,6 +35,7 @@ import com.composables.icons.lucide.CircleCheck
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.House
 import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.GalleryVerticalEnd
 import com.composables.icons.lucide.Lucide
 import cx.m42.superizer.kit.Icon
 import cx.m42.superizer.kit.Kit
@@ -42,6 +43,7 @@ import cx.m42.superizer.kit.Text
 import cx.m42.superizer.kit.TextVariant
 import op.LocalApp
 import op.Route
+import op.ui.screens.openFeed
 import op.Tab
 import op.LocalStore
 import op.ui.kit.connColor
@@ -194,7 +196,17 @@ private fun TabletShell(content: @Composable () -> Unit) {
             ProjectChooser(Modifier.fillMaxWidth(), wide = true)
             Spacer(Modifier.height(12.dp))
             val assistant = hasAssistant()
+            val store = LocalStore.current
             Tab.entries.forEach { t ->
+                // «Лента» stands under «Главная»: it opens on the whole screen, over the rail.
+                if (t == Tab.Review) Row(
+                    Modifier.fillMaxWidth().mark("rail:Feed").tap(RoundedCornerShape(10.dp)) { app.openFeed(store, app.conn.ifEmpty { null }, app.project.ifEmpty { null }) }.padding(horizontal = 12.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Lucide.GalleryVerticalEnd, null, size = 20.dp, tint = Kit.colors.mutedForeground)
+                    Text(tr("Лента"), Modifier.weight(1f), style = Type.bodyMedium.copy(fontWeight = FontWeight.Medium), color = Kit.colors.foreground)
+                }
                 if (t == Tab.Tasks && assistant) Row(
                     Modifier.fillMaxWidth().mark("rail:Assistant").tap(RoundedCornerShape(10.dp)) { app.openAssistant(app.conn) }.padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,

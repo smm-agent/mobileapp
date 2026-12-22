@@ -96,7 +96,7 @@ internal class OpenPostInstance(
         store.onSeen = { seen -> runtime.scope.launch { runtime.storage.set(SEEN, OpJson.encodeToString(seenSerializer, seen)) } }
         if (!linked) {
             runtime.storage.get(PLACE)?.let { raw ->
-                runCatching { OpJson.decodeFromString(AppState.Saved.serializer(), raw) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
+                runCatching { OpJson.decodeFromString(AppState.Saved.serializer(), raw) }.getOrNull()?.let { app.restore(it.afresh(), Route.Projects()) }
             }
         }
         runtime.scope.launch {

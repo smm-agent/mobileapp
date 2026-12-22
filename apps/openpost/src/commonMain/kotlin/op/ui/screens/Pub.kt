@@ -135,7 +135,7 @@ import openpost.data.submit
 
 private fun Variant.isVideo() = video != null || format == "short" || format == "video" || format == "video_note"
 /** Вертикальный ролик на весь экран. Видео в «посте» Threads, Bluesky, Hacker News и dev.to — вложение ленты, а не ролик. */
-private fun Variant.tall() = format == "story" || format == "short" || format == "video" || format == "video_note" ||
+internal fun Variant.tall() = format == "story" || format == "short" || format == "video" || format == "video_note" ||
     (video != null && format != "article" && network !in setOf("threads", "bluesky", "hackernews", "devto"))
 private fun Variant.picture() = media.firstOrNull { it.isImage }
 

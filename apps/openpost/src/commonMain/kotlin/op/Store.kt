@@ -79,6 +79,15 @@ class OpStore(
         scope.launch { session.about(server).onSuccess { assistant[conn] = it.assistant } }
     }
 
+    /**
+     * «Лента» of a scope ([feedKey]) as the person left it: the order, what was loaded, where it was scrolled. It
+     * outlives a trip into a post and back; a new way into the feed ([openFeed]) starts it afresh.
+     */
+    val feeds = mutableMapOf<String, FeedMemory>()
+
+    /** The stories as the shelf showed them when one was tapped: leafing goes through the same ones, in that order. */
+    val storyRuns = mutableMapOf<String, List<FeedItem>>()
+
     /** variant id → what the person has typed for «На доработку» and not sent yet: closing the sheet keeps it. */
     val reviseDrafts = mutableStateMapOf<String, String>()
 

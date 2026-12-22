@@ -148,6 +148,8 @@ fun SummaryScreen() {
     val all = connections.flatMap { c -> store.projects[c.id].orEmpty().map { c to it } }
     val questions = store.questions
     Screen {
+        // What waits in every project of every account, as stories, and the way into the feed of all of them.
+        StoriesShelf(null, null)
         Top(tr("Общая сводка"), plural(connections.size, "подключение", "подключения", "подключений", "connection", "connections") + " · " + plural(all.size, "проект", "проекта", "проектов", "project", "projects"))
         AllTabs("summary")
         Grid(columns = byWindow(2, 4, 4), gap = byWindow(10.dp, 12.dp, 14.dp)) {

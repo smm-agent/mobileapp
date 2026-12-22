@@ -28,6 +28,8 @@ fun Screens(route: Route) {
     when (route) {
         is Route.Projects -> ProjectsScreen(route)
         Route.Summary -> SummaryScreen()
+        is Route.Feed -> FeedScreen(route)
+        is Route.Stories -> StoriesScreen(route)
         is Route.Home -> HomeScreen(route.conn, route.project)
         is Route.Review -> ReviewScreen(route)
         is Route.Pub -> PubScreen(route)

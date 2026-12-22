@@ -312,7 +312,7 @@ private fun QueueCard(conn: String, p: Publication, v: Variant, now: Long, modif
  * it anyway (the edits then stay unhandled). [onApprove] gets `force` = true only from that offer.
  */
 @Composable
-fun ApproveButton(conn: String, v: Variant, modifier: Modifier = Modifier, size: ButtonSize = ButtonSize.Default, onApprove: (force: Boolean) -> Unit) {
+fun ApproveButton(conn: String, v: Variant, modifier: Modifier = Modifier, size: ButtonSize = ButtonSize.Default, sendEdits: Boolean = true, onApprove: (force: Boolean) -> Unit) {
     val store = LocalStore.current
     val app = LocalApp.current
     val counts = rememberLoad(conn, v.id) { store.client.noteCounts(conn, v.id) }.value
@@ -338,7 +338,8 @@ fun ApproveButton(conn: String, v: Variant, modifier: Modifier = Modifier, size:
             },
         )
     }
-    if (unsent > 0) Button(
+    // A caller with its own «Отправить правки» (the feed puts it where «На доработку» stands) asks for none here.
+    if (unsent > 0 && sendEdits) Button(
         tr("Отправить правки ({0})", unsent), onClick = { send = true }, size = size, variant = ButtonVariant.Outline, leadingIcon = Lucide.Send,
         modifier = Modifier.mark("send-edits:${v.id}"),
     )

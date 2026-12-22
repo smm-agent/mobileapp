@@ -28,6 +28,7 @@ import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Image
 import com.composables.icons.lucide.Languages
 import com.composables.icons.lucide.Layers
+import com.composables.icons.lucide.GalleryVerticalEnd
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Puzzle
@@ -115,6 +116,11 @@ fun MoreScreen(r: Route.More) {
                 Line(title, Modifier.mark("more:$key"), chevron = true, leading = { Icon(icon, null, size = 20.dp) }, onClick = { app.go(to) })
                 RowLine(inset = 48.dp)
             }
+            Line(
+                tr("Лента"), Modifier.mark("more:feed"), sub = tr("Посты так, как их покажут площадки"), chevron = true,
+                leading = { Icon(Lucide.GalleryVerticalEnd, null, size = 20.dp) }, onClick = { app.openFeed(store, r.conn, r.project) },
+            )
+            RowLine(inset = 48.dp)
             item("media", tr("Медиа"), Lucide.Image, Route.Media(r.conn, r.project))
             item("plans", tr("Планы"), Lucide.CalendarClock, Route.Plans(r.conn, r.project))
             item("platforms", tr("Площадки"), Lucide.Send, section("platforms"))
