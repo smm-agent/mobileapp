@@ -14,10 +14,19 @@ give the testers the previous build's text, so it is refused.
 import os
 import subprocess
 import sys
+import unicodedata
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "TESTFLIGHT.txt")
 NAME = "TESTFLIGHT.txt"
 LIMIT = 4000  # betaBuildLocalizations.whatsNew
+
+
+def refused(notes):
+    """
+    The characters App Store Connect answers with INVALID_TEXT, and then the build goes out without its notes:
+    emoji and pictographs (build 25: «✦»). «№», of the same Unicode category, it takes.
+    """
+    return sorted({c for c in notes if unicodedata.category(c) in ("So", "Co", "Cn") and c != "№"})
 
 
 def text():
@@ -41,6 +50,8 @@ def check(base):
         error(f"{NAME} is empty: write in Russian what changed since the last TestFlight build")
     if len(notes) > LIMIT:
         error(f"{NAME} holds {len(notes)} characters; TestFlight takes {LIMIT}")
+    if refused(notes):
+        error(f"{NAME} has characters TestFlight refuses: {' '.join(refused(notes))}. Put words in their place")
     if base and set(base) != {"0"}:
         changed = subprocess.run(["git", "diff", "--quiet", base, "HEAD", "--", NAME],
                                  cwd=os.path.dirname(PATH)).returncode
