@@ -31,6 +31,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -172,13 +173,18 @@ fun FeedScreen(r: Route.Feed) {
     val app = LocalApp.current
     val store = LocalStore.current
     val safe = safeArea()
-    val key = feedKey(r.conn, r.project)
-    val memory = remember(key) { store.feeds.getOrPut(key) { FeedMemory() } }
-    var limit by remember(key) { mutableStateOf(PAGE) }
-    val l = rememberLoad("feed", r.conn, r.project) { store.loadFeed(r.conn, r.project, FeedStatus.All.statuses, limit) }
+    val scopeKey = feedKey(r.conn, r.project)
+    val status = FeedStatus.of(r.st)
+    val loadStatus = status.loadStatus
+    val memory = remember(scopeKey, loadStatus) {
+        store.feeds[scopeKey]?.takeIf { it.loadStatus == loadStatus }
+            ?: FeedMemory(loadStatus).also { store.feeds[scopeKey] = it }
+    }
+    var limit by remember(memory) { mutableStateOf(PAGE) }
+    val l = rememberLoad("feed", scopeKey, loadStatus) { store.loadFeed(r.conn, r.project, loadStatus.statuses, limit) }
     // What was on screen before stays there while it reloads, and on the way back from a post.
     val load = l.value ?: memory.load
-    val ordered = remember(load) {
+    val ordered = remember(memory, load) {
         val list = keepOrder(memory.order, rankFeed(load?.items.orEmpty()))
         if (load != null) {
             memory.load = load
@@ -188,7 +194,7 @@ fun FeedScreen(r: Route.Feed) {
         list
     }
     val shown = remember(ordered, r.st, r.fmt, r.net) { filterFeed(ordered, r.st, r.fmt, r.net, memory.was) }
-    val list = rememberLazyListState(memory.first, memory.offset)
+    val list = key(memory) { rememberLazyListState(memory.first, memory.offset) }
     DisposableEffect(list) {
         onDispose {
             memory.first = list.firstVisibleItemIndex
@@ -196,6 +202,8 @@ fun FeedScreen(r: Route.Feed) {
         }
     }
     val now = remember(load) { now() }
+    val more = load?.more == true && limit < 500
+    val filtered = status != loadStatus || r.fmt != null || r.net != null
     BoxWithConstraints(Modifier.fillMaxSize().background(Op.colors.canvas)) {
         val column = min(maxWidth, 620.dp)
         val screen = maxHeight
@@ -207,7 +215,7 @@ fun FeedScreen(r: Route.Feed) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
             ) {
-                item("head") { FeedHead(r, ordered, Modifier.width(column)) }
+                item("head") { FeedHead(r, ordered, loadStatus, Modifier.width(column)) }
                 load?.failed?.forEach { (conn, why) ->
                     item("failed:$conn") {
                         op.ui.parts.Banner(tr("{0}: не удалось загрузить — {1}", store.connection(conn)?.title ?: conn, why), Tone.Warn, Lucide.RefreshCw, Modifier.width(column).padding(horizontal = 12.dp), action = tr("Повторить"), onAction = l.reload)
@@ -223,10 +231,15 @@ fun FeedScreen(r: Route.Feed) {
                     shown.isEmpty() -> item("empty") {
                         EmptyState(
                             Lucide.GalleryVerticalEnd,
-                            if (ordered.isEmpty()) tr("Лента пуста") else tr("Здесь пусто"),
-                            if (ordered.isEmpty()) tr("Посты появятся, когда агенты их подготовят.") else tr("Под этот фильтр ничего не подходит."),
+                            if (filtered) tr("Здесь пусто") else tr("Лента пуста"),
+                            when {
+                                filtered -> tr("Под этот фильтр ничего не подходит.")
+                                loadStatus == FeedStatus.Planned -> tr("Здесь появятся утверждённые посты.")
+                                loadStatus == FeedStatus.Out -> tr("Опубликованные варианты появятся здесь")
+                                else -> tr("Посты появятся, когда агенты их подготовят.")
+                            },
                             Modifier.width(column),
-                        ) { if (ordered.isNotEmpty()) Button(tr("Показать всё"), onClick = { app.go(Route.Feed(r.conn, r.project)) }, variant = ButtonVariant.Outline) }
+                        ) { if (filtered) Button(tr("Сбросить"), onClick = { app.go(Route.Feed(r.conn, r.project, st = loadStatus.key)) }, variant = ButtonVariant.Outline) }
                     }
                 }
                 items(shown, key = { it.key }) { item ->
@@ -236,8 +249,8 @@ fun FeedScreen(r: Route.Feed) {
                         app.go(to)
                     }) { on, sheet -> app.go(r.copy(item = on.v.id, sheet = sheet)) }
                 }
-                if (load != null && shown.isNotEmpty()) item("tail") {
-                    if (load.more && limit < 500) Button(tr("Показать ещё"), onClick = { limit = (limit + PAGE * 2).coerceAtMost(500); l.reload() }, Modifier.mark("feed:more").padding(vertical = 12.dp), variant = ButtonVariant.Outline)
+                if (more || shown.isNotEmpty()) item("tail") {
+                    if (more) Button(tr("Показать ещё"), onClick = { limit = (limit + PAGE * 2).coerceAtMost(500); l.reload() }, Modifier.mark("feed:more").padding(vertical = 12.dp), variant = ButtonVariant.Outline)
                     else Text(tr("Это всё"), Modifier.padding(vertical = 16.dp), style = Type.caption, color = Kit.colors.mutedForeground)
                 }
             }
@@ -247,7 +260,7 @@ fun FeedScreen(r: Route.Feed) {
     val open = ordered.firstOrNull { it.v.id == r.item }
     val close = { app.go(r.copy(item = null, sheet = null)) }
     when (r.sheet) {
-        "filter" -> FilterSheet(r, ordered, close)
+        "filter" -> FilterSheet(r, ordered, loadStatus, close)
         "magic" -> open?.let { MagicSheet(it, onRevise = { app.go(r.copy(sheet = "revise")) }, onDecline = { app.go(r.copy(sheet = "decline")) }, onDismiss = close) }
         "revise" -> open?.takeIf { it.v.status == "pending_review" }?.let { ReviseDialog(it.conn, it.publication, it.v, close) }
         "decline" -> open?.takeIf { it.v.status == "pending_review" }?.let { DeclineDialog(it.conn, it.publication, it.v, close) }
@@ -314,7 +327,7 @@ private fun FeedTop(r: Route.Feed) {
 
 private val statusLabels: List<Pair<FeedStatus, String>>
     @Composable get() = listOf(
-        FeedStatus.All to tr("Все"),
+        FeedStatus.Inbox to tr("Входящие"),
         FeedStatus.Waiting to tr("Ждут решения"),
         FeedStatus.Planned to tr("Запланировано"),
         FeedStatus.Out to tr("Опубликовано"),
@@ -324,13 +337,15 @@ private val statusLabels: List<Pair<FeedStatus, String>>
 
 /** At the head of the feed: the statuses with their counts and the platforms present — a tap filters. */
 @Composable
-private fun FeedHead(r: Route.Feed, all: List<FeedItem>, modifier: Modifier) {
+private fun FeedHead(r: Route.Feed, all: List<FeedItem>, loadStatus: FeedStatus, modifier: Modifier) {
     val app = LocalApp.current
     Column(modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ChipRow {
             statusLabels.forEach { (s, label) ->
-                val count = filterFeed(all, s.key, r.fmt, r.net).size
-                if (s == FeedStatus.All || count > 0 || r.st == s.key) Chip(label, r.st == s.key, { app.go(r.copy(st = s.key)) }, Modifier.mark("feed:st:${s.key ?: "all"}"), count = count)
+                val count = if (s.loadStatus == loadStatus) filterFeed(all, s.key, r.fmt, r.net).size else null
+                if (s == s.loadStatus || (count ?: 0) > 0 || r.st == s.key) {
+                    Chip(label, r.st == s.key, { app.go(r.copy(st = s.key)) }, Modifier.mark("feed:st:${s.key ?: "inbox"}"), count = count)
+                }
             }
         }
         val nets = all.map { it.v.network }.distinct()
@@ -472,9 +487,9 @@ internal fun MagicKey(id: String, onClick: () -> Unit) {
     }
 }
 
-/** The filter: what is chosen holds while the person is in the feed; the next way in shows everything again. */
+/** Filters hold during the visit. A new visit starts in the inbox. */
 @Composable
-private fun FilterSheet(r: Route.Feed, all: List<FeedItem>, onDismiss: () -> Unit) {
+private fun FilterSheet(r: Route.Feed, all: List<FeedItem>, loadStatus: FeedStatus, onDismiss: () -> Unit) {
     val app = LocalApp.current
     Dialog(onDismiss, tr("Фильтр ленты"), tr("Сбрасывается, когда вы снова открываете ленту"), icon = Lucide.SlidersHorizontal, footer = {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -483,7 +498,12 @@ private fun FilterSheet(r: Route.Feed, all: List<FeedItem>, onDismiss: () -> Uni
         }
     }) {
         Label(tr("Состояние"))
-        ChipRow { statusLabels.forEach { (s, label) -> Chip(label, r.st == s.key, { app.go(r.copy(st = s.key)) }, Modifier.mark("filter:st:${s.key ?: "all"}"), count = filterFeed(all, s.key, r.fmt, r.net).size) } }
+        ChipRow {
+            statusLabels.forEach { (s, label) ->
+                val count = if (s.loadStatus == loadStatus) filterFeed(all, s.key, r.fmt, r.net).size else null
+                Chip(label, r.st == s.key, { app.go(r.copy(st = s.key)) }, Modifier.mark("filter:st:${s.key ?: "inbox"}"), count = count)
+            }
+        }
         Label(tr("Формат"))
         ChipRow {
             listOf(null to tr("Все"), "post" to tr("Посты"), "video" to tr("Видео"), "story" to tr("Сторис")).forEach { (f, label) ->

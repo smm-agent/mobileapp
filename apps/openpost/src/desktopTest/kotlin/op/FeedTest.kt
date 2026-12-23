@@ -75,7 +75,7 @@ class FeedTest {
             item("v3", "u3", "pending_review", net = "vk"),
             item("v4", "u4", "rejected"),
         )
-        assertEquals(listOf("v1", "v2", "v3"), filterFeed(items, null, null, null).map { it.v.id })
+        assertEquals(listOf("v2", "v3"), filterFeed(items, null, null, null).map { it.v.id })
         assertEquals(listOf("v2", "v3"), filterFeed(items, "wait", null, null).map { it.v.id })
         assertEquals(listOf("v2"), filterFeed(items, null, "video", null).map { it.v.id })
         assertEquals(listOf("v3"), filterFeed(items, null, null, "vk").map { it.v.id })
@@ -83,23 +83,28 @@ class FeedTest {
     }
 
     @Test
-    fun aPostDecidedUnderTheFilterStaysThere() {
-        val now = listOf(item("v1", "u1", "approved"), item("v2", "u2", "pending_review"), item("v3", "u3", "published"))
-        val was = mapOf("c1:v1" to "pending_review", "c1:v2" to "pending_review", "c1:v3" to "published")
-        assertEquals(listOf("v1", "v2"), filterFeed(now, "wait", null, null, was).map { it.v.id })
-        // A post that comes back to wait (a new version) shows up under the filter too.
-        assertEquals(listOf("v2"), filterFeed(now, "wait", null, null).map { it.v.id })
+    fun aPostLeavesTheInboxAfterApproval() {
+        val statuses = listOf("approved", "pending_review", "published", "changes_requested", "scheduled", "publishing", "rejected", "failed")
+        val now = statuses.map { item(it, "pub-$it", it) }
+        val was = now.filter { it.v.status != "failed" }.associate { it.key to "pending_review" }
+        assertEquals(listOf("pending_review", "changes_requested", "failed"), filterFeed(now, null, null, null, was).map { it.v.id })
+        assertEquals(listOf("pending_review", "changes_requested"), filterFeed(now, "wait", null, null, was).map { it.v.id })
+        assertEquals(listOf("pending_review"), filterFeed(now, "wait", null, null).map { it.v.id })
+        assertEquals(listOf("approved", "scheduled", "publishing"), filterFeed(now, "plan", null, null, was).map { it.v.id })
+        assertEquals(listOf("published"), filterFeed(now, "out", null, null, was).map { it.v.id })
+        assertEquals(FeedStatus.Inbox, FeedStatus.Waiting.loadStatus)
+        assertEquals(FeedStatus.Planned, FeedStatus.of("plan").loadStatus)
     }
 
     @Test
     fun theOrderHoldsWhileThePersonIsInTheFeed() {
-        val first = listOf(item("v1", "u1", "pending_review"), item("v2", "u2", "pending_review"), item("v3", "u3", "published"))
+        val first = listOf(item("v1", "u1", "pending_review"), item("v2", "u2", "pending_review"), item("v3", "u3", "draft"))
         val kept = first.map { it.key }
-        // v1 got approved, v9 is new: v1 stays in place with its new state, v9 goes on top, v2 went away.
-        val again = listOf(item("v1", "u1", "approved"), item("v3", "u3", "published"), item("v9", "u9", "pending_review"))
+        // v2 was approved. v1 and v3 keep their relative places and v9 goes on top.
+        val again = listOf(item("v1", "u1", "changes_requested"), item("v3", "u3", "draft"), item("v9", "u9", "pending_review"))
         val next = keepOrder(kept, rankFeed(again))
         assertEquals(listOf("v9", "v1", "v3"), next.map { it.v.id })
-        assertEquals("approved", next[1].v.status)
+        assertEquals("changes_requested", next[1].v.status)
     }
 
     @Test
@@ -171,7 +176,7 @@ class FeedTest {
         assertEquals("stories/c/c2/variant/v7?src=feed&st=wait&fmt=video&net=tiktok", videos.path())
         assertEquals(videos, parseRoute(videos.path(), fallback))
         assertEquals(Route.Feed(st = "wait", fmt = "video", net = "tiktok"), videos.parent("c9", "p9"))
-        // A new start shows everything, on the same video.
+        // A new start restores the default filter, on the same video.
         assertEquals(all.path(), AppState.Saved(videos.copy(sheet = "magic").path()).afresh().route)
         // The shelf's run and the feed's are kept apart, and so are the scopes and the filters; a page or a sheet is the same run.
         assertEquals(5, setOf(one, one.copy(src = null), all, all.copy(src = null), videos).map(::storyRunKey).toSet().size)
@@ -183,9 +188,11 @@ class FeedTest {
         val all = listOf(item("a", "u1", "pending_review", format = "short"), item("b", "u2", "published"), item("c", "u3", "scheduled", format = "short"), item("d", "u4", "scheduled"))
         val link = Route.Stories(null, null, "c1", "a", src = "feed", fmt = "video")
         assertEquals(filterFeed(rankFeed(all), null, "video", null).map { it.key }, makeRun(link, all).map { it.key })
-        assertEquals(2, makeRun(link, all).size)
+        assertEquals(listOf("a"), makeRun(link.copy(fmt = null), all).map { it.v.id })
+        assertEquals(listOf("c"), makeRun(link.copy(variant = "c", st = "plan"), all).map { it.v.id })
+        assertEquals(listOf("b"), makeRun(link.copy(variant = "b", st = "out", fmt = null), all).map { it.v.id })
         // What the link names is there even when the filter passes it by.
-        assertEquals(setOf("a", "b", "c"), makeRun(link.copy(variant = "b"), all).map { it.v.id }.toSet())
+        assertEquals(setOf("a", "b"), makeRun(link.copy(variant = "b"), all).map { it.v.id }.toSet())
         // The shelf's stories: only what waits.
         assertEquals(listOf("a"), makeRun(link.copy(src = null, fmt = null), all).map { it.v.id })
     }
@@ -219,7 +226,7 @@ class FeedTest {
 
     @Test
     fun aNewStartOpensTheFeedWithoutItsFilters() {
-        val saved = AppState.Saved(Route.Feed("c1", "p1", st = "wait", net = "vk", item = "v1", sheet = "magic").path(), listOf("c/c1/p/p1/home"), "c1", "p1")
+        val saved = AppState.Saved(Route.Feed("c1", "p1", st = "out", net = "vk", item = "v1", sheet = "magic").path(), listOf("c/c1/p/p1/home"), "c1", "p1")
         assertEquals("c/c1/p/p1/feed", saved.afresh().route)
         assertEquals(saved.trail, saved.afresh().trail)
         val home = AppState.Saved("c/c1/p/p1/home?x=1")

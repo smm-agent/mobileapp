@@ -919,6 +919,8 @@ val En: Map<String, String> = mapOf(
     "Не получилось" to "That did not work",
     "Не удалось загрузить" to "Could not load",
     "Не удалось обновить: {0}" to "Could not refresh: {0}",
+    "Входящие" to "Inbox",
+    "Здесь появятся утверждённые посты." to "Approved posts will appear here.",
     "Нет версии для утверждения" to "No version to approve",
     "Нет подключения с этим проектом" to "No connection has this project",
     "Новая версия сохранена" to "New version saved",

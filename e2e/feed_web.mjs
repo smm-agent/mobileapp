@@ -3,7 +3,7 @@
 // Each check is verified on the server where it changes something.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { open, APP, SERVER, signIn, click, type, waitTag, tags, video } from "./lib.mjs";
+import { open, APP, SERVER, signIn, click, type, waitTag, reveal, tags, video } from "./lib.mjs";
 
 const SECOND = process.env.SECOND_URL ?? "http://localhost:17281";
 const OUT = new URL("../screens/web-feed/", import.meta.url).pathname;
@@ -167,7 +167,7 @@ for (const [name, [width, height]] of Object.entries({ phone: [390, 844], tablet
     return `видно ${seen.size} постов, из них со второго сервера ${fromSecond}`;
   });
 
-  await check("фильтр «Ждут решения»: только ждущие; новый вход в ленту — снова всё", async () => {
+  await check("фильтр «Ждут решения»: только ждущие; новый вход в ленту — «Входящие»", async () => {
     await go(`${base}/feed`, "op:feed:st:wait");
     await click(page, "op:feed:st:wait", { settle: 1500 });
     const shown = (await ids(/^op:feed:[0-9a-f-]{36}$/)).map((t) => t.split(":")[2]);
@@ -182,6 +182,37 @@ for (const [name, [width, height]] of Object.entries({ phone: [390, 844], tablet
     await click(page, "op:more:feed", { settle: 2500 });
     assert.ok(/\/feed$/.test(await where()), "no filter after a new way in: " + (await where()));
     return `${shown.length} карточек под фильтром, все pending_review`;
+  });
+
+  await check("запланированные и опубликованные посты видны по своим фильтрам", async () => {
+    const cards = /^op:feed:[0-9a-f-]{36}$/;
+    const planned = ["approved", "scheduled", "publishing"];
+    const checkStatuses = async (allowed) => {
+      await waitTag(page, cards);
+      const shown = await ids(cards);
+      for (const tag of shown) assert.ok(allowed.includes((await variant(tag.split(":")[2])).status), tag);
+      return shown.length;
+    };
+    await go(`${base}/feed`, cards);
+    const inbox = ["pending_review", "changes_requested", "generating", "draft", "failed"];
+    await checkStatuses(inbox);
+    if (width < 620) {
+      const chip = await waitTag(page, "op:feed:st:inbox");
+      await page.mouse.move(chip.x + chip.w / 2, chip.y + chip.h / 2);
+      await page.mouse.wheel(360, 0);
+      await settle(400);
+    }
+    await click(page, "op:feed:st:out");
+    assert.match(await where(), /\?st=out$/, "the published filter opens");
+    const published = await checkStatuses(["published"]);
+    await click(page, "op:feed:st:plan");
+    assert.match(await where(), /\?st=plan$/, "the scheduled filter opens");
+    const scheduled = await checkStatuses(planned);
+    await go(`${base}/more`, "op:more:feed");
+    await click(page, "op:more:feed");
+    assert.equal(await where(), `${base}/feed`);
+    await checkStatuses(inbox);
+    return `${scheduled} запланированных и ${published} опубликованных карточек по фильтрам`;
   });
 
   /** The ✦ (or another key) of the first card that has one, scrolled into sight. */
@@ -219,22 +250,23 @@ for (const [name, [width, height]] of Object.entries({ phone: [390, 844], tablet
     return `${id.slice(0, 8)}… → changes_requested (было видно ${before.length})`;
   });
 
-  await check("утвердить из ленты: статус на сервере, карточка не уезжает", async () => {
-    await go(`${base}/feed?st=wait`, /^op:feed:[0-9a-f-]{36}$/);
+  await check("утвердить из ленты: карточка уходит из «Входящих»", async () => {
+    await go(`${base}/feed`, /^op:feed:[0-9a-f-]{36}$/);
+    const inboxRoute = await where();
     const key = await firstKey(/^op:feed:approve:/);
     const id = key.split(":")[3];
-    const y = (await tags(page))[`op:feed:${id}`]?.y;
-    const how = await approveVia(id);
-    assert.equal((await variant(id)).status, "approved");
-    // After a dialog the browser build's accessibility layer keeps the dialog's nodes until the next change: the
-    // card's place is checked only when the approval needed none.
-    if (how === "сразу") {
-      const box = (await tags(page))[`op:feed:${id}`];
-      assert.ok(box, "the card is still on screen");
-      if (y != null) assert.ok(Math.abs(box.y - y) < 40, `stayed in place: ${y} → ${box.y}`);
+    try {
+      const how = await approveVia(id);
+      await until(async () => (await variant(id)).status === "approved", 8000, `${id} is approved on the server`);
+      await until(async () => !(await tags(page))[`op:feed:${id}`], 8000, "the approved card leaves the inbox");
+      assert.equal(await where(), inboxRoute, "approval leaves the current feed open");
+      await shot("12-feed-after-approve");
+      await go(`${base}/feed?st=plan`, /^op:feed:[0-9a-f-]{36}$/);
+      await reveal(page, `op:feed:${id}`);
+      return `${id.slice(0, 8)}… утверждён ${how}, карточка перешла в «Запланировано»`;
+    } finally {
+      if ((await variant(id)).status === "approved") await gql(`mutation { revokeApproval(variantId:"${id}") { id } }`);
     }
-    await shot("12-feed-after-approve");
-    return `${id.slice(0, 8)}… approved ${how}`;
   });
 
   await check("видео: тап по ролику — на весь экран, играет сразу; правки — отдельной кнопкой", async () => {

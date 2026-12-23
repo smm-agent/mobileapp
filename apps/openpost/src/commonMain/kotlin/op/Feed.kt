@@ -23,20 +23,24 @@ data class FeedItem(val conn: String, val v: Variant, val project: String) {
         get() = Publication(id = v.publicationId, projectId = v.publication?.projectId.orEmpty(), name = v.publication?.name.orEmpty())
 }
 
-/**
- * The status filter of the feed, with the statuses it takes. [null] key — everything that is or will be a post:
- * rejected and cancelled variants never go out and are not shown.
- */
+/** The status filter of the feed. A route without a status opens the review inbox. */
 enum class FeedStatus(val key: String?, val statuses: List<String>) {
-    All(null, listOf("pending_review", "changes_requested", "generating", "draft", "approved", "publishing", "scheduled", "published", "failed")),
+    Inbox(null, listOf("pending_review", "changes_requested", "generating", "draft", "failed")),
     Waiting("wait", listOf("pending_review")),
     Work("work", listOf("changes_requested", "generating", "draft")),
     Planned("plan", listOf("approved", "publishing", "scheduled")),
     Out("out", listOf("published")),
     Failed("fail", listOf("failed"));
 
+    /** Each section loads its own page of variants. Inbox filters share the inbox query. */
+    val loadStatus: FeedStatus
+        get() = when (this) {
+            Waiting, Work, Failed -> Inbox
+            else -> this
+        }
+
     companion object {
-        fun of(key: String?): FeedStatus = entries.firstOrNull { it.key == key } ?: All
+        fun of(key: String?): FeedStatus = entries.firstOrNull { it.key == key } ?: Inbox
     }
 }
 
@@ -51,13 +55,14 @@ fun feedFormatMatches(v: Variant, f: String?): Boolean = when (f) {
 }
 
 /**
- * The feed as a person filtered it: status, format and platform. Each visit starts with none of them. [was] — the
- * status each post had when this visit first showed it: a post decided here stays under the filter it was found by
- * (with its new state), it does not vanish from under the finger.
+ * [was] lets a post stay under the filter it was found by while it is still in the same set of loaded statuses.
  */
 fun filterFeed(items: List<FeedItem>, st: String?, fmt: String?, net: String?, was: Map<String, String> = emptyMap()): List<FeedItem> {
-    val statuses = FeedStatus.of(st).statuses.toSet()
-    return items.filter { (it.v.status in statuses || was[it.key] in statuses) && feedFormatMatches(it.v, fmt) && (net == null || it.v.network == net) }
+    val status = FeedStatus.of(st)
+    return items.filter {
+        it.v.status in status.loadStatus.statuses && (it.v.status in status.statuses || was[it.key] in status.statuses) &&
+            feedFormatMatches(it.v, fmt) && (net == null || it.v.network == net)
+    }
 }
 
 /**
@@ -171,7 +176,7 @@ fun clock(ms: Long): String {
 }
 
 /** What [OpStore.feeds] keeps of a feed between visits to its posts. */
-class FeedMemory {
+class FeedMemory(val loadStatus: FeedStatus) {
     var order: List<String> = emptyList()
     /** Each post's status when this visit first showed it. */
     val was: MutableMap<String, String> = mutableMapOf()
@@ -207,8 +212,8 @@ suspend fun OpStore.loadFeed(conn: String?, project: String?, statuses: List<Str
 }
 
 /**
- * The last place as a new start sees it: a feed, and a video opened from it, without its filters and sheets — every
- * new visit shows everything. A trip to an editor and back keeps them (that restore does not come through here).
+ * A new start resets the filters and sheets of the feed and of a video opened from it. Returning from an editor
+ * keeps them (that restore does not come through here).
  */
 fun AppState.Saved.afresh(): AppState.Saved {
     val to = when (val r = parseRoute(route, Route.Projects())) {

@@ -114,22 +114,27 @@ fun StoriesScreen(r: Route.Stories) {
     val app = LocalApp.current
     val store = LocalStore.current
     val feed = r.src == "feed"
-    val l = rememberLoad("stories", r.src, r.conn, r.project) {
-        store.loadFeed(r.conn, r.project, if (feed) FeedStatus.All.statuses else listOf("pending_review"), if (feed) PAGE else 100)
+    val loadStatus = if (feed) FeedStatus.of(r.st).loadStatus else FeedStatus.Waiting
+    val l = rememberLoad("stories", r.src, r.conn, r.project, loadStatus) {
+        store.loadFeed(r.conn, r.project, loadStatus.statuses, if (feed) PAGE else 100)
     }
     val key = storyRunKey(r)
     val run = store.storyRuns[key]
         ?: makeRun(r, l.value?.items.orEmpty()).also { if (l.value != null) store.storyRuns[key] = it }
     val inRun = run.any { it.conn == r.vconn && it.v.id == r.variant }
-    // A link to a story that is not in the run (decided, or of another scope): it is shown alone.
-    var lone by remember { mutableStateOf<FeedItem?>(null) }
+    val fresh = remember(l.value) { l.value?.items.orEmpty().associateBy { it.key } }
+    val currentKey = "${r.vconn}:${r.variant}"
+    // A linked post can be outside the loaded page, including after it leaves the inbox on approval.
+    var outsidePage by remember(currentKey) { mutableStateOf<FeedItem?>(null) }
     LaunchedEffect(r.vconn, r.variant, inRun, l.value) {
-        if (!inRun && l.value != null && lone?.v?.id != r.variant) store.client.variant(r.vconn, r.variant).onSuccess { v ->
-            lone = FeedItem(r.vconn, v, store.project(r.vconn, v.publication?.projectId.orEmpty())?.name ?: v.publication?.name.orEmpty())
+        if (l.value != null && (!inRun || (feed && currentKey !in fresh))) store.client.variant(r.vconn, r.variant).onSuccess { v ->
+            outsidePage = FeedItem(r.vconn, v, store.project(r.vconn, v.publication?.projectId.orEmpty())?.name ?: v.publication?.name.orEmpty())
         }
     }
-    val pages = if (inRun) run else listOfNotNull(lone?.takeIf { it.v.id == r.variant })
-    val fresh = remember(l.value) { l.value?.items.orEmpty().associateBy { it.key } }
+    val pages = if (inRun) run else listOfNotNull(outsidePage)
+    val updates = remember(fresh, outsidePage) {
+        outsidePage?.takeIf { feed && it.key !in fresh }?.let { fresh + (it.key to it) } ?: fresh
+    }
     Box(Modifier.fillMaxSize().background(Color.Black).mark("stories:screen")) {
         if (pages.isEmpty()) {
             Text(
@@ -138,7 +143,7 @@ fun StoriesScreen(r: Route.Stories) {
             )
             ViewerTop(null, sound = null, onSound = {}, onClose = { app.back() })
         } else key(inRun, if (inRun) "" else r.variant) {
-            Pages(r, pages, fresh, loaded = l.value != null)
+            Pages(r, pages, updates, loaded = l.value != null)
         }
     }
 }
