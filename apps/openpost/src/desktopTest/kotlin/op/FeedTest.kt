@@ -156,6 +156,68 @@ class FeedTest {
     }
 
     @Test
+    fun aStoryOpenedFromTheFeedGoesBackToIt() {
+        val fallback = Route.Projects()
+        val one = Route.Stories("c1", "p1", "c1", "v7", sheet = "magic", src = "feed")
+        assertEquals("c/c1/p/p1/stories/variant/v7?src=feed&sheet=magic", one.path())
+        assertEquals(one, parseRoute(one.path(), fallback))
+        val all = Route.Stories(null, null, "c2", "v7", src = "feed")
+        assertEquals("stories/c/c2/variant/v7?src=feed", all.path())
+        assertEquals(all, parseRoute(all.path(), fallback))
+        assertEquals(Route.Feed("c1", "p1"), one.parent("c9", "p9"))
+        assertEquals(Route.Feed(), all.parent("c9", "p9"))
+        // The feed's filter goes along, there and back.
+        val videos = all.copy(fmt = "video", st = "wait", net = "tiktok")
+        assertEquals("stories/c/c2/variant/v7?src=feed&st=wait&fmt=video&net=tiktok", videos.path())
+        assertEquals(videos, parseRoute(videos.path(), fallback))
+        assertEquals(Route.Feed(st = "wait", fmt = "video", net = "tiktok"), videos.parent("c9", "p9"))
+        // A new start shows everything, on the same video.
+        assertEquals(all.path(), AppState.Saved(videos.copy(sheet = "magic").path()).afresh().route)
+        // The shelf's run and the feed's are kept apart, and so are the scopes and the filters; a page or a sheet is the same run.
+        assertEquals(5, setOf(one, one.copy(src = null), all, all.copy(src = null), videos).map(::storyRunKey).toSet().size)
+        assertEquals(storyRunKey(all), storyRunKey(all.copy(vconn = "c1", variant = "v8", sheet = "magic")))
+    }
+
+    @Test
+    fun aRunMadeAnewIsTheFeedUnderTheLinksFilter() {
+        val all = listOf(item("a", "u1", "pending_review", format = "short"), item("b", "u2", "published"), item("c", "u3", "scheduled", format = "short"), item("d", "u4", "scheduled"))
+        val link = Route.Stories(null, null, "c1", "a", src = "feed", fmt = "video")
+        assertEquals(filterFeed(rankFeed(all), null, "video", null).map { it.key }, makeRun(link, all).map { it.key })
+        assertEquals(2, makeRun(link, all).size)
+        // What the link names is there even when the filter passes it by.
+        assertEquals(setOf("a", "b", "c"), makeRun(link.copy(variant = "b"), all).map { it.v.id }.toSet())
+        // The shelf's stories: only what waits.
+        assertEquals(listOf("a"), makeRun(link.copy(src = null, fmt = null), all).map { it.v.id })
+    }
+
+    @Test
+    fun whatIsLeafedThroughIsTheFeedAsItWasTapped() {
+        val a = item("a", "u1", "pending_review")
+        val b = item("b", "u2", "published")
+        val a2 = item("a2", "u1", "pending_review")
+        val shown = listOf(a, b, a2)
+        assertEquals(shown, watchRun(shown, a, a))
+        // The card was turned to another platform of its publication: that one opens in its place, nothing is lost.
+        assertEquals(listOf(a2, b, a), watchRun(shown, a, a2))
+        // That platform is filtered out of the feed: it still opens where the card was.
+        assertEquals(listOf(a2, b), watchRun(listOf(a, b), a, a2))
+    }
+
+    @Test
+    fun aLinkIsAskedForAgainBeforeItRunsOut() {
+        val now = op.ui.kit.parseIsoMs("2026-12-23T10:00:00Z")!!
+        assertTrue(linkHolds("2026-12-23T11:00:00Z", now))
+        assertTrue(!linkHolds("2026-12-23T10:00:30Z", now))
+        assertTrue(!linkHolds("2026-12-23T09:00:00Z", now))
+        assertTrue(linkHolds(null, now))
+    }
+
+    @Test
+    fun theClockOfAVideo() {
+        assertEquals(listOf("0:00", "0:07", "1:23", "1:02:03"), listOf(-5L, 7_900L, 83_000L, 3_723_000L).map(::clock))
+    }
+
+    @Test
     fun aNewStartOpensTheFeedWithoutItsFilters() {
         val saved = AppState.Saved(Route.Feed("c1", "p1", st = "wait", net = "vk", item = "v1", sheet = "magic").path(), listOf("c/c1/p/p1/home"), "c1", "p1")
         assertEquals("c/c1/p/p1/feed", saved.afresh().route)

@@ -137,6 +137,39 @@ data class FeedLoad(val items: List<FeedItem>, val failed: Map<String, String> =
 /** The key of a feed's scope: one project of a connection, or every one. */
 fun feedKey(conn: String?, project: String?): String = if (conn != null && project != null) "$conn/$project" else "all"
 
+/** The key of the run of stories [r] leafs through in [OpStore.storyRuns]: whichever of them is on screen. */
+fun storyRunKey(r: Route.Stories): String = listOf(r.src, feedKey(r.conn, r.project), r.st, r.fmt, r.net).joinToString("|") { it.orEmpty() }
+
+/**
+ * The run made anew — for a link, or on the way back from an editor: the feed in its order under the link's filters,
+ * or what waits. The post the link names has its place there even when the filter would not show it (decided since,
+ * or another platform of a card that was turned).
+ */
+fun makeRun(r: Route.Stories, items: List<FeedItem>): List<FeedItem> {
+    if (r.src != "feed") return storiesOrder(items)
+    val ranked = rankFeed(items)
+    val shown = filterFeed(ranked, r.st, r.fmt, r.net).map { it.key }.toSet()
+    return ranked.filter { it.key in shown || (it.conn == r.vconn && it.v.id == r.variant) }
+}
+
+/**
+ * What is leafed through on the whole screen after a tap in the feed: the feed as it is on screen. [card] is where
+ * the person tapped, [picked] — the platform it was turned to: that one takes the card's place, and the two swap
+ * when it has a place of its own further down.
+ */
+fun watchRun(shown: List<FeedItem>, card: FeedItem, picked: FeedItem): List<FeedItem> =
+    shown.map { if (it.key == card.key) picked else if (it.key == picked.key) card else it }
+
+/** A signed link that opens for another minute at least; one without a term is taken as it is. */
+fun linkHolds(expiresAt: String?, now: Long): Boolean = (expiresAt?.let(::parseIsoMs) ?: return true) - now > 60_000
+
+/** «0:07», «1:23», «1:02:03». */
+fun clock(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    fun two(n: Long) = n.toString().padStart(2, '0')
+    return if (s >= 3600) "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" else "${s / 60}:${two(s % 60)}"
+}
+
 /** What [OpStore.feeds] keeps of a feed between visits to its posts. */
 class FeedMemory {
     var order: List<String> = emptyList()
@@ -174,10 +207,14 @@ suspend fun OpStore.loadFeed(conn: String?, project: String?, statuses: List<Str
 }
 
 /**
- * The last place as a new start sees it: a feed opens without its filters and sheets — every new visit shows
- * everything. A trip to an editor and back keeps them (that restore does not come through here).
+ * The last place as a new start sees it: a feed, and a video opened from it, without its filters and sheets — every
+ * new visit shows everything. A trip to an editor and back keeps them (that restore does not come through here).
  */
 fun AppState.Saved.afresh(): AppState.Saved {
-    val r = parseRoute(route, Route.Projects()) as? Route.Feed ?: return this
-    return copy(route = Route.Feed(r.conn, r.project).path())
+    val to = when (val r = parseRoute(route, Route.Projects())) {
+        is Route.Feed -> Route.Feed(r.conn, r.project)
+        is Route.Stories -> r.copy(sheet = null, st = null, fmt = null, net = null)
+        else -> return this
+    }
+    return copy(route = to.path())
 }

@@ -85,8 +85,26 @@ class OpStore(
      */
     val feeds = mutableMapOf<String, FeedMemory>()
 
-    /** The stories as the shelf showed them when one was tapped: leafing goes through the same ones, in that order. */
+    /** The stories as the shelf or the feed showed them when one was tapped ([storyRunKey]): leafing goes through the same ones, in that order. */
     val storyRuns = mutableMapOf<String, List<FeedItem>>()
+
+    /** The videos on the whole screen play without sound: chosen on one, it holds for the next until the app is closed. */
+    var muted by mutableStateOf(false)
+
+    /** This visit, to be taken up by the store of the next instance ([resume]). */
+    fun visit() = Visit(feeds, storyRuns, muted)
+
+    fun resume(visit: Visit) {
+        feeds.putAll(visit.feeds)
+        storyRuns.putAll(visit.storyRuns)
+        muted = visit.muted
+    }
+
+    /**
+     * What the feed and the stories remember of a visit. An editor is an app of its own, and coming back from it makes
+     * this one anew: the place in the feed and the run of videos must be the ones the person left.
+     */
+    class Visit(val feeds: Map<String, FeedMemory>, val storyRuns: Map<String, List<FeedItem>>, val muted: Boolean)
 
     /** variant id → what the person has typed for «На доработку» and not sent yet: closing the sheet keeps it. */
     val reviseDrafts = mutableStateMapOf<String, String>()

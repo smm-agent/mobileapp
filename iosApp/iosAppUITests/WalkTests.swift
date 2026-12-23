@@ -218,4 +218,82 @@ final class WalkTests: XCTestCase {
         sleep(10)
         shot("17-uploaded")
     }
+
+    /// A video of the feed on the whole screen, as in X: a tap opens it playing, a tap stops it, a swipe up brings the
+    /// next one, the editor of edits is a button. LINK_VIDEOS — the feed with only videos. Decides nothing.
+    func test9FullScreenVideo() {
+        app.launch()
+        link("LINK_VIDEOS")
+        let card = wait(prefixed("op:feed:play:"))
+        sleep(2)
+        shot("20-feed-videos")
+        card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        wait(el("op:stories:screen"), 10)
+        XCTAssertFalse(el("op:editor:time").exists, "the editor opened instead of the viewer")
+        shot("21-opened")
+        sleep(3)
+        let first = videoTime()
+        sleep(2)
+        let second = videoTime()
+        XCTAssertNotEqual(first, second, "does not play by itself")
+        shot("22-playing")
+        middle().tap()
+        sleep(1)
+        let stopped = videoTime()
+        sleep(2)
+        XCTAssertEqual(stopped, videoTime(), "a tap does not stop it")
+        shot("23-stopped")
+        middle().tap()
+        sleep(2)
+        XCTAssertNotEqual(stopped, videoTime(), "a second tap does not go on")
+
+        let place = wait(el("op:stories:place")).label
+        app.swipeUp()
+        sleep(1)
+        shot("24-next")
+        let next = el("op:stories:place").label
+        XCTAssertNotEqual(place, next, "a swipe does not bring the next one")
+        sleep(2)
+        print("RESULT viewer: \(first) → \(second), stopped at \(stopped); \(place) → \(next)")
+        shot("25-next-playing")
+        middle().tap()
+        sleep(1)
+        let held = videoTime()
+        sleep(2)
+        XCTAssertEqual(held, videoTime(), "a tap does not stop the next video")
+        middle().tap()
+        sleep(1)
+        app.swipeDown()
+        sleep(2)
+        XCTAssertEqual(place, el("op:stories:place").label, "a swipe down does not go back")
+
+        tap("op:stories:sound")
+        shot("26-muted")
+        tap("op:stories:sound")
+        // Stopped, so that the time is where the drag left it: a video of nine seconds and more, to its 80 %.
+        middle().tap()
+        sleep(1)
+        drag(wait(el("op:stories:seek")), CGVector(dx: 0.1, dy: 0.5), CGVector(dx: 0.8, dy: 0.5))
+        let parts = videoTime().components(separatedBy: " / ").map { $0.split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) } }
+        print("RESULT seek: \(videoTime())")
+        XCTAssertEqual(Double(parts[0]) / Double(parts[1]), 0.8, accuracy: 0.13, "a drag along the line does not seek")
+        shot("27-sought")
+        middle().tap()
+        sleep(1)
+        tap("op:stories:edits")
+        wait(el("op:editor:time"))
+        shot("28-editor")
+        tap("op:editor:close")
+        wait(el("op:stories:screen"), 15)
+        sleep(2)
+        shot("29-back-from-editor")
+        XCTAssertEqual(place, el("op:stories:place").label, "the editor loses the run")
+        tap("op:stories:close")
+        wait(el("op:feed:scope"), 10)
+        shot("30-back-in-feed")
+    }
+
+    private func videoTime() -> String { wait(el("op:stories:time")).label }
+
+    private func middle() -> XCUICoordinate { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)) }
 }

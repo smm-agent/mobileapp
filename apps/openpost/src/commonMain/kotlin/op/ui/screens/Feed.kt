@@ -2,8 +2,6 @@ package op.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +26,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -43,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -105,6 +101,8 @@ import op.rememberLoad
 import op.safeArea
 import op.siblingsOf
 import op.storiesOrder
+import op.storyRunKey
+import op.watchRun
 import op.theme.Op
 import op.theme.Type
 import op.ui.kit.Chip
@@ -136,7 +134,6 @@ import openpost.data.noteCounts
 import openpost.data.retryPublish
 import openpost.data.revokeApproval
 import openpost.data.requestChanges
-import openpost.data.variant
 
 /*
  * «Лента» — what the agents made, the way the platforms will show it, one post after another as in a social
@@ -145,11 +142,11 @@ import openpost.data.variant
  */
 
 /** How many variants each server is asked for at a time; «Показать ещё» asks for more, up to the server's 500. */
-private const val PAGE = 150
+internal const val PAGE = 150
 
-private val Night = Color(0xFF0B0C0E)
+internal val Night = Color(0xFF0B0C0E)
 
-private fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
+internal fun now(): Long = kotlin.time.Clock.System.now().toEpochMilliseconds()
 
 /** Into the feed from anywhere: the filters off, the order and the place made anew. */
 fun AppState.openFeed(store: OpStore, conn: String?, project: String?) {
@@ -157,12 +154,12 @@ fun AppState.openFeed(store: OpStore, conn: String?, project: String?) {
     go(Route.Feed(conn, project))
 }
 
-private fun pubRoute(i: FeedItem, view: String? = null) = Route.Pub(i.conn, i.publication.projectId, i.v.publicationId, i.v.id, view)
+internal fun pubRoute(i: FeedItem, view: String? = null) = Route.Pub(i.conn, i.publication.projectId, i.v.publicationId, i.v.id, view)
 
-private fun editsRoute(i: FeedItem) = Route.Edits(i.conn, i.publication.projectId, i.v.publicationId, i.v.id, i.v.currentRevisionNumber)
+internal fun editsRoute(i: FeedItem) = Route.Edits(i.conn, i.publication.projectId, i.v.publicationId, i.v.id, i.v.currentRevisionNumber)
 
 /** «ждёт 3 ч», «выйдет …», «вышло …»: the time that matters for the variant in its state. */
-private fun timeOf(v: openpost.data.Variant, now: Long): String = when (v.status) {
+internal fun timeOf(v: openpost.data.Variant, now: Long): String = when (v.status) {
     "pending_review" -> v.waitingSince?.let { tr("ждёт {0}", ago(it, now)) } ?: whenText(v.effectiveScheduledAt)
     "published" -> whenText(v.publishedAt)
     else -> whenText(v.effectiveScheduledAt ?: v.platformScheduledAt ?: v.scheduledAt)
@@ -233,7 +230,11 @@ fun FeedScreen(r: Route.Feed) {
                     }
                 }
                 items(shown, key = { it.key }) { item ->
-                    FeedCard(item, siblingsOf(item, ordered), screen, now, Modifier.width(column)) { on, sheet -> app.go(r.copy(item = on.v.id, sheet = sheet)) }
+                    FeedCard(item, siblingsOf(item, ordered), screen, now, Modifier.width(column), onWatch = { on ->
+                        val to = Route.Stories(r.conn, r.project, on.conn, on.v.id, src = "feed", st = r.st, fmt = r.fmt, net = r.net)
+                        store.storyRuns[storyRunKey(to)] = watchRun(shown, item, on)
+                        app.go(to)
+                    }) { on, sheet -> app.go(r.copy(item = on.v.id, sheet = sheet)) }
                 }
                 if (load != null && shown.isNotEmpty()) item("tail") {
                     if (load.more && limit < 500) Button(tr("Показать ещё"), onClick = { limit = (limit + PAGE * 2).coerceAtMost(500); l.reload() }, Modifier.mark("feed:more").padding(vertical = 12.dp), variant = ButtonVariant.Outline)
@@ -256,7 +257,7 @@ fun FeedScreen(r: Route.Feed) {
 
 /** «Отправить правки» of a variant: the count is asked of the server, then the same dialog as everywhere. */
 @Composable
-private fun SendEdits(i: FeedItem, onDismiss: () -> Unit) {
+internal fun SendEdits(i: FeedItem, onDismiss: () -> Unit) {
     val store = LocalStore.current
     val unsent = rememberLoad(i.conn, i.v.id, "feed-notes") { store.client.noteCounts(i.conn, i.v.id) }.value?.unsent ?: return
     SendEditsDialog(i.conn, i.v, unsent, onDismiss)
@@ -351,7 +352,7 @@ private fun FeedHead(r: Route.Feed, all: List<FeedItem>, modifier: Modifier) {
  * its own place further down the feed, for those who only scroll down.
  */
 @Composable
-private fun FeedCard(item: FeedItem, siblings: List<FeedItem>, screen: Dp, now: Long, modifier: Modifier, onSheet: (FeedItem, String) -> Unit) {
+private fun FeedCard(item: FeedItem, siblings: List<FeedItem>, screen: Dp, now: Long, modifier: Modifier, onWatch: (FeedItem) -> Unit, onSheet: (FeedItem, String) -> Unit) {
     val pager = rememberPagerState { siblings.size }
     val scope = rememberCoroutineScope()
     val cur = siblings.getOrElse(pager.currentPage) { item }
@@ -362,9 +363,9 @@ private fun FeedCard(item: FeedItem, siblings: List<FeedItem>, screen: Dp, now: 
     ) {
         Strip(cur, now)
         if (siblings.size > 1) {
-            HorizontalPager(pager, pageSpacing = 12.dp, verticalAlignment = Alignment.Top) { i -> Body(siblings[i], screen) }
+            HorizontalPager(pager, pageSpacing = 12.dp, verticalAlignment = Alignment.Top) { i -> Body(siblings[i], screen, onWatch) }
             Siblings(siblings, pager.currentPage) { i -> scope.launch { pager.animateScrollToPage(i) } }
-        } else Body(item, screen)
+        } else Body(item, screen, onWatch)
         // What is decided is the platform on screen, not necessarily the one the card stands for in the feed.
         Decide(cur, Modifier.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp)) { sheet -> onSheet(cur, sheet) }
     }
@@ -392,18 +393,18 @@ private fun Strip(i: FeedItem, now: Long) {
 
 /**
  * The post itself. A vertical video or a story takes the middle of the screen on a dark field; a wall post, a
- * channel message, an article — the platform's own card across the width. A tap opens the post; on a video — the
- * editor of edits, which plays it.
+ * channel message, an article — the platform's own card across the width. A tap on a video or a story opens it on
+ * the whole screen, playing, with the rest of the feed a swipe away; on another post — the post.
  */
 @Composable
-private fun Body(i: FeedItem, screen: Dp) {
+private fun Body(i: FeedItem, screen: Dp, onWatch: (FeedItem) -> Unit) {
     val app = LocalApp.current
     val p = i.publication
     if (i.v.tall()) BoxWithConstraints(Modifier.fillMaxWidth().background(Night).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
         val w = min(maxWidth - 24.dp, screen * 0.66f * (9f / 16f))
-        NetPreview(i.conn, p, i.v, Modifier.width(w).mark("feed:play:${i.v.id}"), onPlay = { app.go(if (i.v.video != null) editsRoute(i) else pubRoute(i)) })
+        NetPreview(i.conn, p, i.v, Modifier.width(w).mark("feed:play:${i.v.id}"), onPlay = { onWatch(i) })
     } else Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        NetPreview(i.conn, p, i.v, Modifier.fillMaxWidth().mark("feed:open:${i.v.id}").tap(RoundedCornerShape(16.dp), hover = false) { app.go(if (i.v.video != null) editsRoute(i) else pubRoute(i)) })
+        NetPreview(i.conn, p, i.v, Modifier.fillMaxWidth().mark("feed:open:${i.v.id}").tap(RoundedCornerShape(16.dp), hover = false) { if (i.v.video != null) onWatch(i) else app.go(pubRoute(i)) })
     }
 }
 
@@ -423,7 +424,7 @@ private fun Siblings(siblings: List<FeedItem>, current: Int, onPick: (Int) -> Un
 
 /** What the person can do with the post on screen now: decide when it waits, else a word on its state; and ✦. */
 @Composable
-private fun Decide(i: FeedItem, modifier: Modifier, dark: Boolean = false, then: () -> Unit = {}, onSheet: (String) -> Unit) {
+internal fun Decide(i: FeedItem, modifier: Modifier, dark: Boolean = false, then: () -> Unit = {}, onSheet: (String) -> Unit) {
     val app = LocalApp.current
     val store = LocalStore.current
     val uri = LocalUriHandler.current
@@ -465,7 +466,7 @@ private fun Decide(i: FeedItem, modifier: Modifier, dark: Boolean = false, then:
 
 /** ✦ — the one way to everything else that can be done with this post. */
 @Composable
-private fun MagicKey(id: String, onClick: () -> Unit) {
+internal fun MagicKey(id: String, onClick: () -> Unit) {
     Box(Modifier.size(38.dp).mark("feed:magic:$id").clip(CircleShape).background(Op.colors.brandSoft).tap(CircleShape, onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(Lucide.WandSparkles, tr("Что сделать"), size = 19.dp, tint = Op.colors.brandText)
     }
@@ -505,7 +506,7 @@ private fun FilterSheet(r: Route.Feed, all: List<FeedItem>, onDismiss: () -> Uni
  * post has in its state, each leading where it is done.
  */
 @Composable
-private fun MagicSheet(i: FeedItem, onRevise: () -> Unit, onDecline: () -> Unit, onDismiss: () -> Unit) {
+internal fun MagicSheet(i: FeedItem, onRevise: () -> Unit, onDecline: () -> Unit, onDismiss: () -> Unit) {
     val app = LocalApp.current
     val store = LocalStore.current
     val clipboard = LocalClipboardManager.current
@@ -602,8 +603,9 @@ fun StoriesShelf(conn: String?, project: String?) {
             if (l.value != null && items.isEmpty()) item("done") { DoneTile() }
             items(items, key = { it.key }) { i ->
                 StoryTile(i, all, now) {
-                    store.storyRuns[feedKey(conn, project)] = items
-                    app.go(Route.Stories(conn, project, i.conn, i.v.id))
+                    val to = Route.Stories(conn, project, i.conn, i.v.id)
+                    store.storyRuns[storyRunKey(to)] = items
+                    app.go(to)
                 }
             }
         }
@@ -651,110 +653,6 @@ private fun StoryTile(i: FeedItem, all: Boolean, now: Long, onClick: () -> Unit)
         Column(Modifier.align(Alignment.BottomStart).padding(8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(if (all) i.project else (i.v.account?.name?.substringBefore(" (") ?: net.title), style = Type.caption.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(listOf(formatLabel(i.v.format), timeOf(i.v, now)).filter { it.isNotBlank() }.joinToString(" · "), style = Type.caption, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-/**
- * The stories on the whole screen: one post that waits at a time, as its platform shows it. A tap on the right
- * part or a swipe to the left — the next one, on the left part or to the right — the one before; the decision is
- * at the bottom, and after it the next story opens by itself.
- */
-@Composable
-fun StoriesScreen(r: Route.Stories) {
-    val app = LocalApp.current
-    val store = LocalStore.current
-    val safe = safeArea()
-    val key = feedKey(r.conn, r.project)
-    val l = rememberLoad("stories", r.conn, r.project) { store.loadFeed(r.conn, r.project, listOf("pending_review"), 100) }
-    // The run is the shelf's as it was tapped; a link opened from outside makes its own. What is decided stays in
-    // its place in the run — leafing back shows it with its new state.
-    val fresh = l.value?.items.orEmpty().associateBy { it.key }
-    val run = store.storyRuns[key] ?: storiesOrder(l.value?.items.orEmpty()).also { if (l.value != null) store.storyRuns[key] = it }
-    var lone by remember(r.vconn, r.variant) { mutableStateOf<FeedItem?>(null) }
-    val at = run.indexOfFirst { it.conn == r.vconn && it.v.id == r.variant }
-    // A link to a story that is not in the run (decided, or of another scope): it is shown alone.
-    LaunchedEffect(r.vconn, r.variant, at, l.value) {
-        if (at < 0 && l.value != null && lone == null) store.client.variant(r.vconn, r.variant).onSuccess { v ->
-            lone = FeedItem(r.vconn, v, store.project(r.vconn, v.publication?.projectId.orEmpty())?.name ?: v.publication?.name.orEmpty())
-        }
-    }
-    val cur = (run.getOrNull(at) ?: lone)?.let { fresh[it.key] ?: it }
-    val stillWaits = cur != null && (fresh[cur.key]?.v?.status ?: if (l.value == null) cur.v.status else "decided") == "pending_review"
-    fun go(i: Int) {
-        val to = run.getOrNull(i)
-        if (to != null) app.go(r.copy(vconn = to.conn, variant = to.v.id, sheet = null))
-        else if (i >= run.size) {
-            app.back()
-            app.toast(tr("Вы посмотрели всё, что ждало"))
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Night).mark("stories:screen")) {
-        val width = maxWidth
-        Column(Modifier.fillMaxSize().padding(top = safe.top + 8.dp, bottom = safe.bottom + 10.dp)) {
-            // The run: one bar per story, the ones seen bright.
-            if (run.size in 2..40) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                run.forEachIndexed { i, _ -> Box(Modifier.weight(1f).height(3.dp).clip(CircleShape).background(Color.White.copy(alpha = if (i <= at) 0.95f else 0.3f))) }
-            }
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (cur != null) {
-                    NetBadge(cur.v.network, 30.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(cur.project, style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOf(cur.v.account?.name?.substringBefore(" (") ?: Nets.of(cur.v.network).title, formatLabel(cur.v.format), timeOf(cur.v, now())).filter { it.isNotBlank() }.joinToString(" · "),
-                            style = Type.caption, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (at >= 0) Text("${at + 1} / ${run.size}", style = Type.caption, color = Color.White.copy(alpha = 0.75f))
-                } else Spacer(Modifier.weight(1f))
-                Box(Modifier.size(44.dp).mark("stories:close").clip(CircleShape).tap(CircleShape) { app.back() }, contentAlignment = Alignment.Center) {
-                    Icon(Lucide.X, tr("Закрыть"), size = 24.dp, tint = Color.White)
-                }
-            }
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth().padding(vertical = 10.dp)
-                    .pointerInput(at, run.size) {
-                        var dx = 0f
-                        detectHorizontalDragGestures(onDragStart = { dx = 0f }, onDragEnd = { if (dx < -72.dp.toPx()) go(at + 1) else if (dx > 72.dp.toPx() && at > 0) go(at - 1) }) { _, d -> dx += d }
-                    }
-                    .pointerInput(at, run.size, cur?.key) {
-                        detectTapGestures { o ->
-                            when {
-                                o.x < size.width * 0.3f -> if (at > 0) go(at - 1)
-                                o.x > size.width * 0.7f -> go(at + 1)
-                                cur != null -> app.go(if (cur.v.video != null) editsRoute(cur) else pubRoute(cur))
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                when {
-                    cur == null && l.error != null -> Text(l.error.message ?: tr("Не удалось загрузить"), color = Color.White)
-                    cur == null -> Text(if (l.value == null) tr("Загрузка…") else tr("Этой истории уже нет"), color = Color.White.copy(alpha = 0.75f))
-                    cur.v.tall() -> NetPreview(cur.conn, cur.publication, cur.v, Modifier.width(min(width - 24.dp, maxHeight * (9f / 16f))).mark("stories:post:${cur.v.id}"))
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        NetPreview(cur.conn, cur.publication, cur.v, Modifier.width(min(width - 24.dp, 520.dp)).mark("stories:post:${cur.v.id}"))
-                    }
-                }
-            }
-            if (cur != null) {
-                if (stillWaits) Decide(cur, Modifier.padding(horizontal = 12.dp), dark = true, then = { go(at + 1) }) { sheet -> app.go(r.copy(sheet = sheet)) }
-                else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("Решение уже принято"), Modifier.weight(1f), style = Type.caption, color = Color.White.copy(alpha = 0.75f))
-                    Button(tr("Дальше"), onClick = { go(at + 1) }, size = ButtonSize.Sm, modifier = Modifier.mark("stories:next"))
-                    MagicKey(cur.v.id) { app.go(r.copy(sheet = "magic")) }
-                }
-            }
-        }
-    }
-    if (cur != null) {
-        val close = { app.go(r.copy(sheet = null)) }
-        when (r.sheet) {
-            "magic" -> MagicSheet(cur, onRevise = { app.go(r.copy(sheet = "revise")) }, onDecline = { app.go(r.copy(sheet = "decline")) }, onDismiss = close)
-            "revise" -> if (stillWaits) ReviseDialog(cur.conn, cur.publication, cur.v, close)
-            "send" -> SendEdits(cur, close)
-            "decline" -> if (stillWaits) DeclineDialog(cur.conn, cur.publication, cur.v, close)
         }
     }
 }

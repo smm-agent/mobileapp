@@ -27,6 +27,8 @@ import platform.CoreGraphics.CGRectZero
 import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMake
 import platform.CoreMedia.kCMTimeZero
+import platform.Foundation.NSNotificationCenter
+import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
 import platform.QuartzCore.CATransaction
 import platform.QuartzCore.kCATransactionDisableActions
@@ -54,7 +56,7 @@ private class PlayerLayerView(player: AVPlayer) : UIView(frame = CGRectZero.read
 
 /** AVPlayer in a layer of its own, without controls: the screen draws its own. */
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>, story: Boolean) {
     val player = remember { AVPlayer() }
     var ratio by remember { mutableStateOf(9f / 16f) }
 
@@ -66,8 +68,15 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
             override fun play() = player.play()
             override fun pause() = player.pause()
             override fun seekTo(ms: Long) = player.seek(ms)
+            override fun setMuted(muted: Boolean) = player.setMuted(muted)
+        }
+        // Round and round: at the end back to the start, without the pause a stopped player makes.
+        if (story) player.actionAtItemEnd = AVPlayerActionAtItemEndNone
+        val again = if (!story) null else NSNotificationCenter.defaultCenter.addObserverForName(AVPlayerItemDidPlayToEndTimeNotification, null, NSOperationQueue.mainQueue) { n ->
+            if (n?.`object` == player.currentItem) player.seek(0)
         }
         onDispose {
+            again?.let { NSNotificationCenter.defaultCenter.removeObserver(it) }
             controller.engine = null
             controller._playing.value = false
             player.pause()
@@ -79,7 +88,10 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
         controller._ready.value = false
         controller._error.value = null
         val address = url?.let { NSURL.URLWithString(it) } ?: return@LaunchedEffect
-        player.replaceCurrentItemWithPlayerItem(AVPlayerItem.playerItemWithURL(address))
+        val item = AVPlayerItem.playerItemWithURL(address)
+        // The neighbours in the run are loading too: a few seconds each.
+        if (story) item.preferredForwardBufferDuration = 5.0
+        player.replaceCurrentItemWithPlayerItem(item)
         val at = controller.positionMs.value
         if (at > 0) player.seek(at)
     }
@@ -119,3 +131,5 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
 /** To the exact frame: an edit is pinned to a moment. */
 private fun AVPlayer.seek(ms: Long) =
     seekToTime(CMTimeMake(ms, 1000), toleranceBefore = kCMTimeZero.readValue(), toleranceAfter = kCMTimeZero.readValue())
+
+actual val drawsOverVideo: Boolean = true

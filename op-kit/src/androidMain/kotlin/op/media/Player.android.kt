@@ -10,9 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -21,9 +25,32 @@ import kotlinx.coroutines.delay
 /** ExoPlayer (Media3) in a PlayerView without its controls: the screen draws its own. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>, story: Boolean) {
     val context = LocalContext.current
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember {
+        val builder = ExoPlayer.Builder(context)
+        // The usual buffer is 50 s, and three of a run load at once; half a second is enough to start.
+        if (story) builder.setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5_000, 15_000, 500, 1_000).build())
+        builder.build().apply { if (story) repeatMode = Player.REPEAT_MODE_ONE }
+    }
+
+    // A story plays by itself, so it also stops by itself when the app leaves the screen, and goes on after.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(player, lifecycle) {
+        var played = false
+        val observer = LifecycleEventObserver { _, event ->
+            if (story && event == Lifecycle.Event.ON_STOP) {
+                played = player.playWhenReady
+                player.pause()
+            }
+            if (story && event == Lifecycle.Event.ON_START && played) {
+                played = false
+                player.play()
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -48,6 +75,9 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
             override fun play() = player.play()
             override fun pause() = player.pause()
             override fun seekTo(ms: Long) = player.seekTo(ms)
+            override fun setMuted(muted: Boolean) {
+                player.volume = if (muted) 0f else 1f
+            }
         }
         onDispose {
             controller.engine = null
@@ -92,3 +122,5 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
         MarksCanvas(marks, ratio, Modifier.fillMaxSize())
     }
 }
+
+actual val drawsOverVideo: Boolean = true

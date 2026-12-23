@@ -23,7 +23,7 @@ import org.w3c.dom.HTMLVideoElement
  * cannot send an Authorization header.
  */
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>, story: Boolean) {
     val video = remember {
         (document.createElement("video") as HTMLVideoElement).apply {
             setAttribute("playsinline", "")
@@ -33,6 +33,7 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
             style.height = "100%"
             style.setProperty("object-fit", "contain")
             style.background = "black"
+            loop = story
         }
     }
 
@@ -44,16 +45,20 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
             controller._playing.value = !video.paused && !video.ended
         }
         video.addEventListener("timeupdate", { sync() })
-        video.addEventListener("loadedmetadata", { controller._ready.value = true; sync() })
+        // A story lies under its poster until there is a frame to show; the rest are ready to be sought sooner.
+        video.addEventListener(if (story) "loadeddata" else "loadedmetadata", { controller._ready.value = true; sync() })
+        // The browser refused to start with sound (no tap on the page yet) and startPlaying went on without it.
+        video.addEventListener("volumechange", { controller._muted.value = video.muted })
         video.addEventListener("play", { sync() })
         video.addEventListener("pause", { sync() })
         video.addEventListener("ended", { sync() })
         video.addEventListener("seeked", { sync() })
         video.addEventListener("error", { controller._error.value = "media error " + (video.error?.code ?: 0) })
         controller.engine = object : PlayerEngine {
-            override fun play() { video.play() }
+            override fun play() = startPlaying(video)
             override fun pause() = video.pause()
             override fun seekTo(ms: Long) { video.currentTime = ms / 1000.0 }
+            override fun setMuted(muted: Boolean) { if (video.muted != muted) video.muted = muted }
         }
         onDispose {
             controller.engine = null
@@ -82,10 +87,23 @@ actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Mo
     LaunchedEffect(drawn, size) { drawMarks(frame, video, drawn) }
     // The element is kept (and its place in the video) while it is off the page.
     if (covered) {
-        LaunchedEffect(Unit) { video.pause() }
+        LaunchedEffect(Unit) { if (!story) video.pause() }
         Box(modifier.background(Color.Black))
     } else WebElementView(factory = { frame }, modifier = modifier, update = { passTouches(it) })
 }
+
+actual val drawsOverVideo: Boolean = false
+
+private fun startPlaying(video: HTMLVideoElement): Unit = js(
+    """{
+        const started = video.play();
+        if (started) started.catch((e) => {
+            if (e.name !== 'NotAllowedError' || video.muted) return;
+            video.muted = true;
+            video.play().catch(() => {});
+        });
+    }""",
+)
 
 private fun cssColor(argb: Long): String = "#" + (argb and 0xffffff).toString(16).padStart(6, '0')
 

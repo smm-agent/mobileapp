@@ -6,7 +6,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-ADB = os.path.expanduser("~/Android/Sdk/platform-tools/adb")
+ADB = os.environ.get("ADB") or os.path.expanduser("~/Android/Sdk/platform-tools/adb")
 SHOTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "screens", "android")
 
 

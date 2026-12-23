@@ -49,6 +49,27 @@ public class OpClient(
             absolute(conn, path)
         }
 
+    /** Connections whose server is older than `variant=play`: asked once, then straight for the original. */
+    private val withoutPlay = mutableSetOf<String>()
+
+    /**
+     * A link for watching, not for marking edits: the light copy when the server has one ready, else the original.
+     * Starts many times sooner than [mediaUrl] and lives longer; a server that does not know it gives the original.
+     */
+    public suspend fun playUrl(conn: String, mediaId: String): Result<PlayLink> {
+        fun link(result: JsonElement): PlayLink {
+            val obj = result as? JsonObject ?: throw OpError("bad_answer", "no url")
+            val path = obj["path"]?.jsonPrimitive?.content ?: obj["url"]?.jsonPrimitive?.content ?: throw OpError("bad_answer", "no url")
+            return PlayLink(absolute(conn, path), obj["expiresAt"]?.jsonPrimitive?.content, light = obj["variant"]?.jsonPrimitive?.content == "preview")
+        }
+        if (conn !in withoutPlay) {
+            val answer = mobileGet(conn, "/media/$mediaId/url?variant=play")
+            if ((answer.exceptionOrNull() as? OpError)?.status != 400) return answer.mapCatching(::link)
+            withoutPlay += conn
+        }
+        return mobileGet(conn, "/media/$mediaId/url").mapCatching(::link)
+    }
+
     /** `/media/…` as the server gives it, made absolute against the connection's server. */
     public fun absolute(conn: String, url: String): String =
         if (url.startsWith("http://") || url.startsWith("https://")) url else (serverOf(conn).orEmpty() + "/" + url.trimStart('/'))
@@ -85,6 +106,9 @@ public class OpClient(
         public val Key: ServiceKey<OpClient> = ServiceKey("openpost.client")
     }
 }
+
+/** What [OpClient.playUrl] gives: the address, until when it opens (ISO), and whether it is the light copy. */
+public data class PlayLink(val url: String, val expiresAt: String?, val light: Boolean)
 
 /** Variables for a query, without the JsonPrimitive noise: `vars("id" to id, "limit" to 20)`. */
 public fun vars(vararg kv: Pair<String, Any?>): JsonObject = buildJsonObject {

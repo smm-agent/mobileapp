@@ -1164,5 +1164,9 @@ val En: Map<String, String> = mapOf(
     "Вы посмотрели всё, что ждало" to "You have seen everything that was waiting",
     "Этой истории уже нет" to "This story is gone",
     "Решение уже принято" to "Already decided",
+    "Играть" to "Play",
+    "Включить звук" to "Sound on",
+    "Выключить звук" to "Sound off",
+    "Не получилось открыть видео" to "The video could not be opened",
     "Дальше" to "Next",
 )

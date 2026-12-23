@@ -8,6 +8,8 @@ import androidx.compose.ui.graphics.Color
 
 /** The JVM build exists for tests only: a black box stands for the picture. */
 @Composable
-actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>) {
+actual fun VideoSurface(url: String?, controller: PlayerController, modifier: Modifier, covered: Boolean, marks: List<FrameMark>, story: Boolean) {
     Box(modifier.background(Color.Black))
 }
+
+actual val drawsOverVideo: Boolean = true

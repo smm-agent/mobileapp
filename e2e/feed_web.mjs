@@ -3,9 +3,9 @@
 // Each check is verified on the server where it changes something.
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { open, APP, SERVER, signIn, click, type, waitTag, tags } from "./lib.mjs";
+import { open, APP, SERVER, signIn, click, type, waitTag, tags, video } from "./lib.mjs";
 
-const SECOND = "http://localhost:17281";
+const SECOND = process.env.SECOND_URL ?? "http://localhost:17281";
 const OUT = new URL("../screens/web-feed/", import.meta.url).pathname;
 const results = [];
 let page;
@@ -23,6 +23,22 @@ async function check(name, fn) {
 const settle = (ms = 2000) => page.waitForTimeout(ms);
 const shot = (name) => page.screenshot({ path: `${OUT}${device}/${name}.png` });
 const ids = async (re) => Object.keys(await tags(page)).filter((t) => re.test(t));
+/** What [probe] finds, asked for until it does. */
+async function until(probe, ms, what) {
+  for (const end = Date.now() + ms; ;) {
+    const got = await probe();
+    if (got) return got;
+    if (Date.now() > end) throw new Error("not in time: " + what);
+    await page.waitForTimeout(100);
+  }
+}
+/** To the next page ([by] 1) or the one before, as a swipe does on a phone. */
+async function swipe(by) {
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width / 2, height * 0.4);
+  await page.mouse.wheel(0, by * height * 0.7);
+  await settle(1800);
+}
 /** The screen the app is on: it keeps its last place in the host's storage. */
 const where = () => page.evaluate(() => JSON.parse(localStorage.getItem("cx.m42.superizer.app.openpost.place") ?? "{}").route ?? "");
 
@@ -104,15 +120,12 @@ for (const [name, [width, height]] of Object.entries({ phone: [390, 844], tablet
     await waitTag(page, "op:stories:screen");
     assert.ok((await where()).includes(`stories/variant/${id}`), "the link names the story: " + (await where()));
     await shot("02-story");
-    // A tap on the right part: the next story.
-    const size = page.viewportSize();
-    await page.mouse.click(size.width * 0.9, size.height * 0.5);
-    await settle(1500);
+    // The next story: the wheel, as a swipe up on a phone; and back by the key.
+    await swipe(1);
     const second = await where();
     assert.ok(!second.includes(id), "moved on: " + second);
     await shot("03-story-next");
-    // Back to the first by a tap on the left, then approve it.
-    await page.mouse.click(size.width * 0.08, size.height * 0.5);
+    await page.keyboard.press("ArrowUp");
     await settle(1500);
     assert.ok((await where()).includes(id), "came back");
     const how = await approveVia(id);
@@ -224,17 +237,70 @@ for (const [name, [width, height]] of Object.entries({ phone: [390, 844], tablet
     return `${id.slice(0, 8)}… approved ${how}`;
   });
 
-  await check("видео: тап по ролику открывает редактор правок", async () => {
-    const vid = (await gql(`{ variants(filter:{projectId:"${project}"}) { items { id format media { kind } } } }`)).variants.items.find((v) => v.media.some((m) => m.kind === "video"));
-    if (!vid) return "нет ждущего видео в данных";
-    await go(`${base}/feed?fmt=video`, /^op:feed:[0-9a-f-]{36}$/);
-    await firstKey(new RegExp(`^op:feed:play:${vid.id}$`));
+  await check("видео: тап по ролику — на весь экран, играет сразу; правки — отдельной кнопкой", async () => {
+    await go("feed?fmt=video", /^op:feed:[0-9a-f-]{36}$/);
+    const card = await firstKey(/^op:feed:play:/);
+    const id = card.split(":")[3];
     await shot("13-feed-video");
-    await click(page, `op:feed:play:${vid.id}`, { settle: 4000 });
-    const open = await page.evaluate(() => localStorage.getItem("cx.m42.superizer.host.recent"));
-    assert.ok(open.includes("video-editor"), "the editor of edits opened: " + open);
-    await shot("14-editor-from-feed");
-    return open;
+    await click(page, card, { settle: 300 });
+    await waitTag(page, "op:stories:screen", 8000);
+    const playing = await until(async () => { const v = await video(page); return v && !v.paused && v.t > 0.3 ? v : null; }, 8000, "the video plays by itself");
+    assert.ok((await where()).includes(`stories/variant/${id}`) || (await where()).includes(`variant/${id}`), "the link names the video: " + (await where()));
+    assert.ok((await where()).includes("src=feed"), "opened from the feed");
+    await shot("14-video");
+    // A tap stops it and a tap goes on.
+    const area = (await tags(page))[`op:stories:video:${id}`];
+    const tap = () => page.mouse.click(area.x + area.w / 2, area.y + area.h / 2);
+    await tap();
+    await settle(600);
+    const stopped = await video(page);
+    assert.ok(stopped.paused, "a tap stops it");
+    await tap();
+    await settle(900);
+    const on = await video(page);
+    assert.ok(!on.paused && on.t !== stopped.t, "a second tap goes on");
+    // The sound, by its key and back.
+    const loud = on.muted;
+    await click(page, "op:stories:sound", { settle: 400 });
+    assert.equal((await video(page)).muted, !loud, "the sound key");
+    await click(page, "op:stories:sound", { settle: 400 });
+    // The line of the video seeks.
+    const line = (await tags(page))["op:stories:seek"];
+    await page.mouse.click(line.x + line.w * 0.7, line.y + line.h / 2);
+    await settle(500);
+    const sought = await video(page);
+    assert.ok(Math.abs(sought.t / sought.duration - 0.72) < 0.12, `sought to ${sought.t} of ${sought.duration}`);
+    // Halfway through a swipe: no other page's video hangs over this one.
+    const count = () => page.evaluate(() => { let n = 0; const walk = (r) => { n += r.querySelectorAll("video").length; for (const e of r.querySelectorAll("*")) if (e.shadowRoot) walk(e.shadowRoot); }; walk(document); return n; });
+    assert.equal(await count(), 1, "one video on the page");
+    await swipe(1);
+    const next = await until(async () => { const v = await video(page); return v && !v.paused && v.t > 0.3 && v.src !== playing.src ? v : null; }, 8000, "the next video plays");
+    const after = await where();
+    assert.ok(!after.includes(id), "the link moved on");
+    assert.equal(await count(), 1, "still one video on the page");
+    await shot("15-video-next");
+    // The taps are this video's now, not the one's before.
+    await tap();
+    await settle(600);
+    assert.ok((await video(page)).paused, "a tap stops the next video too");
+    await tap();
+    await settle(900);
+    assert.ok(!(await video(page)).paused, "and goes on with it");
+    // The editor of edits is a button of its own; the way back leads to the feed.
+    await page.keyboard.press("ArrowUp");
+    await settle(1800);
+    await click(page, "op:stories:edits", { settle: 4000 });
+    assert.ok((await page.evaluate(() => localStorage.getItem("cx.m42.superizer.host.recent"))).includes("video-editor"), "the editor opened");
+    await shot("16-editor-from-video");
+    // The editor is an app of its own: back from it, the same video and the same one after it.
+    await click(page, "op:editor:close", { settle: 2500 });
+    await waitTag(page, "op:stories:screen", 8000);
+    assert.ok((await where()).includes(id) && (await where()).includes("fmt=video"), "back to the same video: " + (await where()));
+    await swipe(1);
+    assert.equal(await where(), after, "the next one is the same as before the editor");
+    await click(page, "op:stories:close", { settle: 1200 });
+    assert.equal(await where(), "feed?fmt=video", "back in the feed under its filter");
+    return `старт на ${playing.t} с, ${/\/preview\?/.test(playing.src) ? "лёгкая копия" : "оригинал"}; следующее: ${next.duration} с`;
   });
 
   await opened.browser.close();

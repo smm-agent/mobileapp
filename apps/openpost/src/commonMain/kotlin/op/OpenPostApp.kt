@@ -120,9 +120,14 @@ internal class OpenPostInstance(
         runtime.scope.launch { runtime.storage.set(PLACE, saved) }
     }
 
-    override fun saveState(): JsonObject = OpJson.encodeToJsonElement(AppState.Saved.serializer(), app.saved()).jsonObject
+    override fun saveState(): JsonObject {
+        left = store.visit()
+        return OpJson.encodeToJsonElement(AppState.Saved.serializer(), app.saved()).jsonObject
+    }
 
+    /** Only the way back from another app comes here; a new start shows the feed from its beginning. */
     override fun restore(state: JsonObject) {
+        left?.let(store::resume)
         runCatching { OpJson.decodeFromJsonElement(AppState.Saved.serializer(), state) }.getOrNull()?.let { app.restore(it, Route.Projects()) }
     }
 
@@ -154,5 +159,8 @@ internal class OpenPostInstance(
         const val PLACE = "place"
         const val SEEN = "seen"
         val seenSerializer = kotlinx.serialization.builtins.MapSerializer(String.serializer(), String.serializer())
+
+        /** The visit the last instance was left in, for the one that comes back from an editor. */
+        var left: OpStore.Visit? = null
     }
 }

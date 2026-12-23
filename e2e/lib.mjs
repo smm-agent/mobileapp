@@ -98,13 +98,15 @@ export async function video(page) {
       return null;
     };
     const v = find(document);
-    return v && { w: v.videoWidth, h: v.videoHeight, duration: v.duration, t: +v.currentTime.toFixed(2), paused: v.paused, ready: v.readyState };
+    return v && { w: v.videoWidth, h: v.videoHeight, duration: v.duration, t: +v.currentTime.toFixed(2), paused: v.paused, muted: v.muted, ready: v.readyState, src: v.currentSrc };
   });
 }
 
 export async function signIn(page, email = "anna@example.com", password = "anna-dev-2026") {
   await page.goto(APP);
   await waitTag(page, "op:connect:email", 40000);
+  // Another server than the build's own default (`localhost:17280`).
+  if (process.env.SERVER_URL) await type(page, "op:connect:server", SERVER);
   await type(page, "op:connect:email", email);
   await type(page, "op:connect:password", password);
   await click(page, "op:connect:login", { settle: 1500 });
