@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ClipboardCheck
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Send
@@ -88,6 +89,8 @@ import openpost.data.createTask
 import openpost.data.postTypes
 import openpost.data.sendEdits
 import openpost.data.unsentEdits
+import openpost.data.discardEdits
+import op.ui.kit.ConfirmDialog
 import openpost.data.task
 import openpost.data.tasks
 import openpost.data.topics
@@ -229,7 +232,7 @@ private fun TaskThumb(conn: String, v: Variant?, type: String) {
 
 /**
  * «Правки к отправке»: variants waiting for review whose edits were placed but not sent. Pick some (or all) and send
- * them in one go; each variant gets its own revise task.
+ * them in one go; each variant gets its own revise task. Or cancel them.
  */
 @Composable
 private fun UnsentPanel(r: Route.Tasks) {
@@ -240,6 +243,7 @@ private fun UnsentPanel(r: Route.Tasks) {
     var picked by remember { mutableStateOf(setOf<String>()) }
     var comment by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
     if (items.isEmpty()) return
     // Rows that disappeared (sent elsewhere, or by a live update) leave the selection.
     val chosen = items.filter { it.variantId in picked }
@@ -272,7 +276,29 @@ private fun UnsentPanel(r: Route.Tasks) {
             },
             enabled = chosen.isNotEmpty() && !busy, loading = busy, leadingIcon = Lucide.Send, modifier = Modifier.fillMaxWidth().mark("unsent:send"),
         )
+        Button(
+            tr("Отменить выбранные"), onClick = { confirming = true }, variant = ButtonVariant.Outline,
+            enabled = chosen.isNotEmpty() && !busy, leadingIcon = Lucide.Trash2, modifier = Modifier.fillMaxWidth().mark("unsent:discard"),
+        )
     }
+    if (confirming) ConfirmDialog(
+        title = tr("Отменить правки ({0})?", total),
+        text = tr("Неотправленные правки выбранных вариантов удалятся, общие — на всех площадках. Переоткрытые вернутся к прежнему ответу агента. Вернуть удалённое нельзя."),
+        confirm = tr("Отменить правки"), destructive = true,
+        onDismiss = { confirming = false },
+        onConfirm = {
+            confirming = false
+            busy = true
+            store.scope.launch {
+                store.client.discardEdits(r.conn, chosen.map { it.variantId }).onSuccess {
+                    picked = emptySet()
+                    store.changed()
+                    app.toast(tr("Правки отменены"))
+                }.onFailure { app.toasts.error(it) }
+                busy = false
+            }
+        },
+    )
 }
 
 /** The agent's question with its options and a field of one's own. */

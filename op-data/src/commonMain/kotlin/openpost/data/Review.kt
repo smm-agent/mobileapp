@@ -53,6 +53,13 @@ public suspend fun OpClient.sendEdits(conn: String, variantIds: List<String>, co
     vars("v" to variantIds, "c" to comment, "a" to allPlatforms),
 )
 
+/** Cancels the unsent edits of these variants: new ones are deleted, reopened ones return to the agent's answer. */
+public suspend fun OpClient.discardEdits(conn: String, variantIds: List<String>): Result<Unit> = run(
+    conn,
+    "mutation(\$v: [ID!]!) { discardEdits(variantIds: \$v) }",
+    vars("v" to variantIds),
+)
+
 /** Variants of the project waiting for review with edits placed but not sent yet. */
 public suspend fun OpClient.unsentEdits(conn: String, project: String): Result<List<UnsentEdits>> = query(
     conn,
