@@ -70,7 +70,8 @@ sealed interface Route {
     /** Marks on a variant's picture. */
     data class Marks(override val conn: String, override val project: String, val pub: String, val net: String, val mark: String? = null, val view: String? = null) : InProject
     data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null) : InProject
-    data class Plans(override val conn: String, override val project: String, val plan: String? = null) : InProject
+    /** [run] — the «Сгенерировать сейчас» dialog of [plan] is open. */
+    data class Plans(override val conn: String, override val project: String, val plan: String? = null, val run: Boolean = false) : InProject
     /**
      * The publications of the project and the agents' tasks. [view]: null (publications) | list | board | calendar.
      * [f] — a filter of the tasks: null | running | queued | failed; [pf] — of the publications: null | going | out | help | rejected.
@@ -128,7 +129,7 @@ fun Route.path(): String = when (this) {
         is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v)
         is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view)
         is Route.Media -> "media" + query("f" to f, "item" to item)
-        is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "")
+        is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "") + query("run" to if (run) 1 else null)
         is Route.Tasks -> "tasks" + query("f" to f, "view" to view, "pf" to pf, "month" to month, "day" to day)
         is Route.Task -> "tasks/$task"
         is Route.TaskNew -> "tasks/new"
@@ -163,7 +164,7 @@ fun parseRoute(path: String, fallback: Route): Route {
                 else -> Route.Tasks(c, pr, view = "calendar", day = q["day"]?.toIntOrNull())
             }
             "media" -> Route.Media(c, pr, q["f"], q["item"])
-            "plans" -> Route.Plans(c, pr, a)
+            "plans" -> Route.Plans(c, pr, a, q["run"] == "1")
             "tasks" -> when (a) {
                 null -> Route.Tasks(c, pr, q["f"], q["view"], q["pf"], q["month"]?.toIntOrNull(), q["day"]?.toIntOrNull())
                 "new" -> Route.TaskNew(c, pr)

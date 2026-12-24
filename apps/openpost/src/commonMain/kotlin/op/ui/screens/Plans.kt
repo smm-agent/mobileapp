@@ -44,6 +44,7 @@ import op.ui.parts.Screen
 import op.ui.parts.Top
 import openpost.data.ContentPlan
 import openpost.data.PlanSchedule
+import openpost.data.accounts
 import openpost.data.contentPlans
 import openpost.data.postTypes
 import openpost.data.run
@@ -71,6 +72,7 @@ fun PlansScreen(r: Route.Plans) {
         if (r.plan == "new") PlanEditor(r, null)
         else if (plan != null) PlanEditor(r, plan)
         else Screen { Top(tr("План")); Loads(l) { Text(tr("План не найден")) } }
+        if (r.run && plan != null) RunPlanDialog(r, plan)
         return
     }
     Screen {
@@ -92,6 +94,7 @@ fun PlansScreen(r: Route.Plans) {
                         }, Modifier.mark("plan-on:${p.id}"), contentDescription = tr("Включён"))
                     }
                     Text(scheduleText(p.schedule, p.cron), style = Type.caption, color = Kit.colors.mutedForeground)
+                    if (p.ideasMode) Text(tr("идей: {0} → постов: {1}", p.ideas, p.picks), style = Type.caption, color = Kit.colors.mutedForeground)
                     Text(if (p.isActive) tr("Следующий запуск: {0}", whenText(p.nextRunAt)) else tr("Выключен"), style = Type.caption, color = Kit.colors.mutedForeground)
                 }
             }
@@ -113,6 +116,15 @@ private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
     var type by remember(plan?.id) { mutableStateOf(plan?.postTypeId) }
     var topic by remember(plan?.id) { mutableStateOf(plan?.topicId) }
     var busy by remember { mutableStateOf(false) }
+    val accounts = rememberLoad(r.conn, r.project, "accounts") { store.client.accounts(r.conn, r.project) }
+    val chosenType = types.value?.firstOrNull { it.id == type }
+    val telegram = accounts.value.orEmpty().any { it.isActive && it.socialNetwork == "telegram" && (chosenType == null || it.id in chosenType.accountIds) }
+    // null = not touched: a new plan offers ideas as soon as its post type has Telegram to write for.
+    var ideasOn by remember(plan?.id) { mutableStateOf(plan?.ideasMode) }
+    val offers = ideasOn ?: (chosenType != null && telegram)
+    val numbers = remember(plan?.id) {
+        if (plan?.ideasMode == true) IdeaNumbers(plan.ideas, plan.picks, plan.askIdeas) else IdeaNumbers(DEFAULT_IDEAS, DEFAULT_PICKS, plan?.askIdeas ?: true)
+    }
     Screen {
         Top(plan?.name ?: tr("Новый план"), plan?.let { tr("Следующий запуск: {0}", whenText(it.nextRunAt)) }, back = true)
         Panel(gap = 10.dp) {
@@ -137,7 +149,18 @@ private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
                 topics.value.orEmpty().forEach { t -> Chip(t.name, topic == t.id, { topic = t.id }, Modifier.mark("topic:${t.id}")) }
             }
         }
-        val valid = name.isNotBlank() && brief.isNotBlank() && Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(time) && type != null && (frequency != "weekly" || days.isNotEmpty())
+        Panel(title = tr("Идеи и выбор"), gap = 10.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(tr("Сначала предлагать идеи"), Modifier.weight(1f), style = Type.bodyMedium)
+                Switch(offers, { ideasOn = it }, Modifier.mark("plan-ideas-on"), contentDescription = tr("Сначала предлагать идеи"))
+            }
+            Text(tr("Агент придумает несколько тем и спросит, какие взять. Тексты напишет для Telegram, другие площадки — после одобрения."), style = Type.caption, color = Kit.colors.mutedForeground)
+            if (offers) {
+                IdeaNumberFields(numbers)
+                if (chosenType != null && accounts.value != null && !telegram) Text(tr("Для этого режима в типе поста нужна площадка Telegram"), style = Type.caption, color = Kit.colors.destructive)
+            }
+        }
+        val valid = name.isNotBlank() && brief.isNotBlank() && Regex("([01]\\d|2[0-3]):[0-5]\\d").matches(time) && type != null && (frequency != "weekly" || days.isNotEmpty()) && (!offers || numbers.error == null)
         Button(tr("Сохранить"), modifier = Modifier.fillMaxWidth().mark("plan-save"), enabled = valid && !busy, loading = busy, onClick = {
             busy = true
             val schedule = vars(
@@ -147,7 +170,10 @@ private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
                     if (frequency == "monthly") "monthDay" to (plan?.schedule?.monthDay ?: 1) else null,
                 ).toTypedArray(),
             )
-            val input = vars("name" to name.trim(), "brief" to brief.trim(), "schedule" to schedule, "postTypeId" to type, "topicId" to topic)
+            val input = vars(
+                "name" to name.trim(), "brief" to brief.trim(), "schedule" to schedule, "postTypeId" to type, "topicId" to topic,
+                "ideas" to if (offers) numbers.ideas else 1, "picks" to if (offers) numbers.picks else 1, "askIdeas" to numbers.ask,
+            )
             store.scope.launch {
                 val result = if (plan == null) store.client.run(r.conn, "mutation(\$p: ID!, \$i: ContentPlanInput!) { createContentPlan(projectId: \$p, input: \$i) { id } }", vars("p" to r.project, "i" to input))
                 else store.client.run(r.conn, "mutation(\$id: ID!, \$i: ContentPlanInput!) { updateContentPlan(id: \$id, input: \$i) { id } }", vars("id" to plan.id, "i" to input))
@@ -155,12 +181,6 @@ private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
                 busy = false
             }
         })
-        if (plan != null) Button(tr("Запустить сейчас"), variant = ButtonVariant.Outline, modifier = Modifier.fillMaxWidth().mark("plan-run"), onClick = {
-            store.scope.launch {
-                store.client.run(r.conn, "mutation(\$id: ID!) { runPlanNow(id: \$id) { taskId } }", vars("id" to plan.id))
-                    .onSuccess { store.changed(); app.toast(tr("Задание поставлено в очередь")) }
-                    .onFailure { app.toasts.error(it) }
-            }
-        })
+        if (plan != null) Button(tr("Сгенерировать сейчас"), variant = ButtonVariant.Outline, modifier = Modifier.fillMaxWidth().mark("plan-run"), onClick = { app.go(r.copy(run = true)) })
     }
 }

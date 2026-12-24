@@ -34,6 +34,8 @@ public data class Task(
     val progress: TaskProgress? = null,
     val lastActivityAt: String? = null,
     val openQuestionCount: Int = 0,
+    /** The posts an ideas run has made; asked for on the task's screen only. */
+    val madePublications: List<PublicationInfo> = emptyList(),
     /** What the task is about (only in the list query): platform, format, text, media for the card. */
     val variant: Variant? = null,
 )
@@ -42,7 +44,12 @@ public data class Task(
 public data class TaskPage(val items: List<Task> = emptyList(), val total: Int = 0)
 
 @Serializable
-public data class QuestionOption(val label: String = "", val description: String? = null)
+public data class QuestionOption(
+    val label: String = "",
+    val description: String? = null,
+    /** Ticked in advance: what the agent expects to be chosen. */
+    val recommended: Boolean? = null,
+)
 
 @Serializable
 public data class QuestionAnswer(val selected: List<String> = emptyList(), val text: String? = null)
@@ -55,6 +62,8 @@ public data class TaskQuestion(
     val header: String? = null,
     val question: String = "",
     val options: List<QuestionOption> = emptyList(),
+    /** ideas = which ideas of a content plan run to write; null = an ordinary question. */
+    val kind: String? = null,
     val multiSelect: Boolean = false,
     val allowOther: Boolean = true,
     /** open | answered | cancelled */
@@ -214,7 +223,50 @@ public data class ContentPlan(
     val lastRunAt: String? = null,
     val nextRuns: List<String> = emptyList(),
     val accounts: List<AccountBrief> = emptyList(),
+    /** How many ideas a run proposes and how many of them become posts; 1 and 1 = it writes straight away. */
+    val ideas: Int = 1,
+    val picks: Int = 1,
+    val askIdeas: Boolean = true,
+    /** What the plan asks its runs to be made with. */
+    val exec: ExecProfile? = null,
+) {
+    public val ideasMode: Boolean get() = ideas > 1 || picks > 1
+}
+
+/** Who does the work: program · model · effort; titles come from the server's catalogue. */
+@Serializable
+public data class ExecProfile(
+    val harness: String? = null,
+    val model: String? = null,
+    val effort: String? = null,
+    val harnessTitle: String? = null,
+    val modelTitle: String? = null,
+    val effortTitle: String? = null,
 )
+
+@Serializable
+public data class IdTitle(val id: String, val title: String = "")
+
+@Serializable
+public data class CatalogHarness(val key: String, val title: String = "", val models: List<IdTitle> = emptyList())
+
+@Serializable
+public data class ExecCatalog(val harnesses: List<CatalogHarness> = emptyList(), val efforts: List<IdTitle> = emptyList())
+
+@Serializable
+public data class Capability(val harness: String = "", val harnessTitle: String = "", val models: List<String> = emptyList())
+
+@Serializable
+public data class RunWorker(
+    val status: String = "",
+    val scope: String? = null,
+    val allowedProjectIds: List<String> = emptyList(),
+    val capabilities: List<Capability> = emptyList(),
+)
+
+/** What a run can be made with: the catalogue and what the agents announced. */
+@Serializable
+public data class RunOptions(val execCatalog: ExecCatalog = ExecCatalog(), val workers: List<RunWorker> = emptyList())
 
 @Serializable
 public data class Worker(

@@ -11,12 +11,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonObject
 
 private const val TASK = "id projectId type status title instructions publicationId variantId accountIds runAt workerId workerName attempt lastError createdAt finishedAt lastActivityAt openQuestionCount progress { current percent message updatedAt stages { key title status note } }"
-private const val QUESTION = "id taskId projectId header question multiSelect allowOther status createdAt options { label description } answer { selected text }"
+private const val QUESTION = "id taskId projectId header question kind multiSelect allowOther status createdAt options { label description recommended } answer { selected text }"
 private const val NOTE = "id mediaKind variantId revisionId revisionNumber mediaId kind startSec endSec text assetMediaId asset { id name kind mimeType url av { durationSec } } chunk { id name kind } props status shared sentAt reply resolvedRevisionId newStartSec newEndSec thread { actorType text status at } authorType createdAt"
 private const val ACCOUNT_FULL = "id name socialNetwork category url postingDescription cadence isActive publishMode senderConfigured formats audienceId language postTime feedbackCheck"
 private const val CHUNK_VERSION = "id number text usage note createdAt media { ${Gq.MEDIA} }"
 private const val CHUNK = "id name kind required auto isActive bindings { formats networks } currentVersion { $CHUNK_VERSION }"
-private const val PLAN = "id name isActive cron schedule { frequency time weekdays monthDay } brief topicId postTypeId nextRunAt lastRunAt nextRuns accounts { ${Gq.ACCOUNT} }"
+private const val PLAN = "id name isActive cron schedule { frequency time weekdays monthDay } brief topicId postTypeId nextRunAt lastRunAt nextRuns ideas picks askIdeas exec { harness model effort harnessTitle modelTitle effortTitle } accounts { ${Gq.ACCOUNT} }"
 private const val WORKER = "id name keyPrefix status lastSeenAt connection openTaskCount"
 
 /** A mutation or query whose answer the caller does not read. */
@@ -31,7 +31,7 @@ public suspend fun OpClient.tasks(conn: String, project: String, status: List<St
 
 public suspend fun OpClient.task(conn: String, id: String): Result<TaskContext> = query(
     conn,
-    "query(\$id: ID!) { task(id: \$id) { task { $TASK } accounts { ${Gq.ACCOUNT} } variant { ${Gq.VARIANT} } publication { id name projectId } lastFeedback questions { $QUESTION } chunks { chunkId version name kind note deleted } log { id kind level message actorType createdAt } } }",
+    "query(\$id: ID!) { task(id: \$id) { task { $TASK madePublications { id name projectId } } accounts { ${Gq.ACCOUNT} } variant { ${Gq.VARIANT} } publication { id name projectId } lastFeedback questions { $QUESTION } chunks { chunkId version name kind note deleted } log { id kind level message actorType createdAt } } }",
     "task", TaskContext.serializer(), vars("id" to id),
 )
 
@@ -112,6 +112,16 @@ public suspend fun OpClient.variants(conn: String, project: String, status: List
 public suspend fun OpClient.contentPlans(conn: String, project: String): Result<List<ContentPlan>> = query(
     conn, "query(\$p: ID!) { contentPlans(projectId: \$p) { $PLAN } }", "contentPlans", ListSerializer(ContentPlan.serializer()), vars("p" to project),
 )
+
+/** The catalogue of programs and models, and the agents with what they announced. */
+public suspend fun OpClient.runOptions(conn: String): Result<RunOptions> =
+    query(conn, "query { execCatalog workers { status scope allowedProjectIds capabilities { harness harnessTitle models } } }")
+        .map { OpJson.decodeFromJsonElement(RunOptions.serializer(), it) }
+
+/** An unscheduled run of a plan; answers with the task it made. */
+public suspend fun OpClient.runPlan(conn: String, id: String, input: JsonObject): Result<String> =
+    query(conn, "mutation(\$id: ID!, \$i: PlanRunInput) { runPlanNow(id: \$id, input: \$i) { taskId } }", vars("id" to id, "i" to input))
+        .map { it["runPlanNow"]!!.jsonObject["taskId"]!!.jsonPrimitive.content }
 
 // ── media ──
 public suspend fun OpClient.media(conn: String, project: String, kind: String? = null, limit: Int = 100): Result<MediaPage> = query(

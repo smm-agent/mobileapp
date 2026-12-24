@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ClipboardCheck
 import com.composables.icons.lucide.Lucide
@@ -57,6 +58,7 @@ import op.Route
 import op.i18n.tr
 import op.mark
 import op.rememberLoad
+import op.theme.Op
 import op.theme.Type
 import op.ui.kit.Chip
 import op.ui.kit.EmptyState
@@ -306,18 +308,25 @@ private fun UnsentPanel(r: Route.Tasks) {
 private fun QuestionPanel(conn: String, q: TaskQuestion) {
     val app = LocalApp.current
     val store = LocalStore.current
-    var selected by remember(q.id) { mutableStateOf(emptySet<String>()) }
+    // The agent's guess arrives ticked; the person unticks and adds.
+    var selected by remember(q.id) { mutableStateOf(q.options.filter { it.recommended == true }.map { it.label }.toSet()) }
     var text by remember(q.id) { mutableStateOf("") }
     var busy by remember(q.id) { mutableStateOf(false) }
-    Panel(title = q.header ?: tr("Вопрос агента"), gap = 10.dp) {
+    val ideas = q.kind == "ideas"
+    val uri = LocalUriHandler.current
+    Panel(title = q.header ?: if (ideas) tr("Какие идеи взять?") else tr("Вопрос агента"), gap = 10.dp) {
         Text(q.question, Modifier.mark("question-text"), style = Type.bodyMedium)
         q.options.forEach { o ->
+            val advised = tr("агент советует").takeIf { o.recommended == true }
             ChoiceItem(o.label, o.label in selected, {
                 selected = if (q.multiSelect) { if (o.label in selected) selected - o.label else selected + o.label } else setOf(o.label)
-            }, Modifier.mark("option:${o.label}"), description = o.description)
+            }, Modifier.mark("option:${o.label}"), description = listOfNotNull(advised, o.description).joinToString(" · ").ifEmpty { null })
+            linksIn(o.description).forEach { url ->
+                Text(hostOf(url) + " ↗", Modifier.mark("source:$url").opTap { runCatching { uri.openUri(url) } }.padding(horizontal = 16.dp), style = Type.caption, color = Op.colors.brandText)
+            }
         }
-        if (q.allowOther || q.options.isEmpty()) Input(text, { text = it }, Modifier.fillMaxWidth().mark("answer-text"), placeholder = tr("Свой ответ"), singleLine = false, minLines = 2)
-        Button(tr("Ответить"), enabled = (selected.isNotEmpty() || text.isNotBlank()) && !busy, loading = busy, modifier = Modifier.mark("answer-send"), onClick = {
+        if (q.allowOther || q.options.isEmpty()) Input(text, { text = it }, Modifier.fillMaxWidth().mark("answer-text"), placeholder = if (ideas) tr("Своя идея или пожелание (необязательно)") else tr("Свой ответ"), singleLine = false, minLines = 2)
+        Button(if (ideas && selected.isNotEmpty()) tr("Взять в работу ({0})", selected.size) else tr("Ответить"), enabled = (selected.isNotEmpty() || text.isNotBlank()) && !busy, loading = busy, modifier = Modifier.mark("answer-send"), onClick = {
             busy = true
             store.scope.launch {
                 store.client.answerQuestion(conn, q.id, selected.toList(), text.trim().ifEmpty { null })
@@ -328,6 +337,12 @@ private fun QuestionPanel(conn: String, q: TaskQuestion) {
         })
     }
 }
+
+/** The sources an option's description names. */
+internal fun linksIn(text: String?): List<String> =
+    Regex("https?://[^\\s<>()\"«»]+[^\\s<>()\"«».,;:!?]").findAll(text.orEmpty()).map { it.value }.distinct().toList()
+
+internal fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?').removePrefix("www.")
 
 /** 04 — a task: the stages of the agent, its question, the attached chunks, the publication, the log. */
 @Composable
@@ -362,7 +377,12 @@ fun TaskScreen(r: Route.Task) {
             }
             val pub = c.publication
             Panel(flush = true, gap = 0.dp) {
-                if (pub != null) Line(tr("Публикация"), Modifier.mark("task-pub"), sub = pub.name, chevron = true, onClick = { app.go(Route.Pub(r.conn, r.project, pub.id, c.variant?.id)) })
+                // An ideas run writes several posts: all of them, else the task's own one.
+                if (t.madePublications.size > 1) t.madePublications.forEachIndexed { i, made ->
+                    if (i > 0) RowLine(inset = 16.dp)
+                    Line(tr("Публикация"), Modifier.mark("task-made:${made.id}"), sub = made.name, chevron = true, onClick = { app.go(Route.Pub(r.conn, r.project, made.id)) })
+                }
+                else if (pub != null) Line(tr("Публикация"), Modifier.mark("task-pub"), sub = pub.name, chevron = true, onClick = { app.go(Route.Pub(r.conn, r.project, pub.id, c.variant?.id)) })
                 c.accounts.forEach { a ->
                     RowLine(inset = 16.dp)
                     Line(a.name, sub = Nets.of(a.socialNetwork).title, leading = { NetBadge(a.socialNetwork) })

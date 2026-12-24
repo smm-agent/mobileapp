@@ -46,6 +46,8 @@ public class OpError(
     message: String,
     public val retryable: Boolean = false,
     public val status: Int = 0,
+    /** The task the server points at: the still open run of a plan. */
+    public val taskId: String? = null,
 ) : Exception(message) {
     public val unauthorized: Boolean get() = status == 401 || code == "unauthorized" || code == "UNAUTHENTICATED"
     public val unreachable: Boolean get() = code == "unreachable"
@@ -142,7 +144,8 @@ public class GraphQl(private val http: HttpClient) {
             val code = first["extensions"]?.jsonObject?.get("code")?.jsonPrimitive?.content ?: "graphql"
             val message = first["message"]?.jsonPrimitive?.content ?: "error"
             val status = if (code == "UNAUTHENTICATED" || message.contains("Unauthorized", true) || message.contains("not authenticated", true)) 401 else response.status.value
-            return Result.failure(OpError(code, message, status = status))
+            val details = first["extensions"]?.jsonObject?.get("details") as? JsonObject
+            return Result.failure(OpError(code, message, status = status, taskId = details?.get("taskId")?.jsonPrimitive?.content))
         }
         val data = json["data"] as? JsonObject ?: return Result.failure(OpError("graphql", "no data", status = response.status.value))
         return Result.success(data)
