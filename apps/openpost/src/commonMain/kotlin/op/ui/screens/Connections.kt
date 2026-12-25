@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Link
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.ScanLine
@@ -45,6 +46,7 @@ import op.ui.kit.Panel
 import op.ui.kit.Pill
 import op.ui.kit.Tone
 import op.ui.kit.connColor
+import op.ui.parts.Banner
 import op.ui.parts.ChipRow
 import op.ui.parts.ConnDot
 import op.ui.parts.Label
@@ -52,6 +54,7 @@ import op.ui.parts.Screen
 import op.ui.parts.Seg
 import op.ui.parts.Top
 import openpost.contract.OpConnection
+import openpost.contract.WebLinks
 import openpost.data.ConnectionColors
 
 /** What a QR of the web's «Подключить приложение» says, or a link pasted by hand. */
@@ -88,9 +91,20 @@ fun ConnectScreen(r: Route.Connect) {
     LaunchedEffect(r.server) {
         about = r.server?.let { store.session.about(it).getOrNull()?.name }
     }
+    val pending = app.pendingLink?.peek()
+    val pendingOrigin = pending?.let { WebLinks.originOf(it) }
+    val pendingHost = pendingOrigin?.substringAfter("://")
     fun finish(first: Boolean, result: Result<OpConnection>) {
         result.onSuccess { c ->
             store.scope.launch {
+                val targetLink = app.pendingLink?.peek()?.takeIf { WebLinks.originOf(it) == WebLinks.originOf(c.server) }
+                if (targetLink != null) {
+                    app.pendingLink?.consume()
+                    store.refreshProjects()
+                    app.pendingLink?.deliver(targetLink)
+                    app.toast(tr("Подключено"), "${c.title} · ${c.userName}")
+                    return@launch
+                }
                 store.refreshProjects()
                 val project = store.projects[c.id]?.firstOrNull()
                 val to = if (first && project != null) Route.Home(c.id, project.id) else Route.Connections(c.id)
@@ -102,6 +116,9 @@ fun ConnectScreen(r: Route.Connect) {
     }
     Screen {
         Top(tr("Подключить сервер"), about?.let { "$it · $server" } ?: tr("Адрес сервера OpenPost и ваш вход"), back = connections.isNotEmpty())
+        if (pendingHost != null) {
+            Banner(tr("Войдите на {0}, чтобы открыть ссылку", pendingHost), Tone.Brand, Lucide.Link)
+        }
         Seg(listOf("manual" to tr("Код из веба"), "password" to tr("Пароль")), if (password) "password" else "manual", { app.go(r.copy(step = it)) }, Modifier.fillMaxWidth(), fill = true)
         if (!password) Panel(gap = 10.dp) {
             Text(tr("Откройте OpenPost в браузере → меню профиля → «Подключить приложение»."), style = Type.caption, color = Kit.colors.mutedForeground)
@@ -191,7 +208,13 @@ private fun ConnectionDialog(r: Route.Connections, c: OpConnection) {
         ChipRow {
             ConnectionColors.forEach { key -> Chip(if (color == key) "●" else "○", color == key, { color = key }, Modifier.mark("color:$key")) }
         }
-        if (!c.signedIn) Button(tr("Войти заново"), onClick = { app.go(Route.Connect("password", server = c.server)) }, modifier = Modifier.mark("sign-again"))
+        if (!c.signedIn) {
+            val pendingForServer = app.pendingLink?.peek()?.takeIf { WebLinks.originOf(it) == WebLinks.originOf(c.server) }
+            if (pendingForServer != null) {
+                Banner(tr("Войдите снова, чтобы открыть ссылку"), Tone.Warn, Lucide.Link)
+            }
+            Button(tr("Войти заново"), onClick = { app.go(Route.Connect("password", server = c.server)) }, modifier = Modifier.mark("sign-again"))
+        }
         Button(tr("Отключить"), variant = ButtonVariant.Destructive, size = ButtonSize.Sm, onClick = { confirm = true }, modifier = Modifier.mark("remove-connection"))
     }
     if (confirm) ConfirmDialog(

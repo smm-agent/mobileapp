@@ -39,6 +39,7 @@ import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.X
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
@@ -54,6 +55,7 @@ import op.Route
 import op.i18n.plural
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.theme.Op
 import op.theme.Type
 import op.ui.kit.Chip
@@ -69,6 +71,7 @@ import op.ui.kit.compact
 import op.ui.kit.tap
 import op.ui.parts.ChipRow
 import op.ui.parts.NetBadge
+import op.ui.parts.RoundKey
 import op.ui.parts.Screen
 import op.ui.parts.Thumb
 import op.ui.parts.Top
@@ -210,6 +213,7 @@ fun DeclineDialog(conn: String, p: Publication, v: Variant, onDismiss: () -> Uni
 fun ReviewScreen(r: Route.Review) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val q = rememberLoad(r.conn, r.project) { store.client.reviewQueue(r.conn, r.project) }
     // Longest-waiting first: what has waited the most is the most urgent; variants without a date go last.
     val all = q.value?.groups.orEmpty().flatMap { g -> g.variants.filter { it.status == "pending_review" }.map { g.publication to it } }
@@ -218,7 +222,9 @@ fun ReviewScreen(r: Route.Review) {
     val revising = all.firstOrNull { it.second.id == r.revise }
     val now = remember(q.value) { kotlin.time.Clock.System.now().toEpochMilliseconds() }
     Screen {
-        Top(tr("Согласование"), if (all.isEmpty()) null else plural(all.size, "вариант ждёт решения", "варианта ждут решения", "вариантов ждут решения", "variant awaits your decision", "variants await your decision"))
+        Top(tr("Согласование"), if (all.isEmpty()) null else plural(all.size, "вариант ждёт решения", "варианта ждут решения", "вариантов ждут решения", "variant awaits your decision", "variants await your decision")) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r), tr("Согласование")) }
+        }
         Loads(q) {
             if (all.isNotEmpty()) ChipRow {
                 listOf(null to tr("Все"), "post" to tr("Посты"), "video" to tr("Видео"), "story" to tr("Сторис")).forEach { (key, label) ->

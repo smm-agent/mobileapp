@@ -21,6 +21,8 @@ class AppState(
     val openAppSettings: () -> Unit = {},
     /** The phone's notifications; null in a host that has none (a test). */
     val phonePush: openpost.contract.OpPhonePush? = null,
+    /** Pending HTTPS universal link carried through sign-in / QR pairing; null in tests without a host. */
+    val pendingLink: openpost.contract.OpPendingLink? = null,
     /** The assistant of a connection, in its own app. */
     val openAssistant: (conn: String) -> Unit = {},
 ) {
@@ -62,6 +64,21 @@ class AppState(
         onPath(to.path())
     }
 
+    /** Replaces the current route without adding it to the back trail (used after async link resolution). */
+    fun replace(to: Route) {
+        if (to is Route.Edits || to is Route.Marks) {
+            openEditor(to as Route.InProject)
+            return
+        }
+        if (to is Route.InProject) {
+            conn = to.conn
+            project = to.project
+        }
+        switcher = false
+        route = to
+        onPath(to.path())
+    }
+
     fun go(tab: Tab) = go(tab.route(conn, project))
 
     /** A new beginning — the first sign-in: nothing stands behind [to]. */
@@ -78,6 +95,7 @@ class AppState(
 
     /** Back to where the person came from; a screen opened by a link returns to its parent. */
     fun back() {
+        if (route is Route.Connect) pendingLink?.clear()
         val to = trail.removeLastOrNull()
             ?: (if (hasProject) route.parent(conn, project) else Route.Projects()).takeIf { it != route }
             ?: return

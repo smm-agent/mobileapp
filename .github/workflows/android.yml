@@ -163,6 +163,8 @@ jobs:
           SIGNER=$(sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/certs.txt" | sort -u)
           test -n "$SIGNER" || { echo "::error::the APK is not signed"; exit 1; }
           test "$(printf '%s\n' "$SIGNER" | wc -l)" -eq 1 || { echo "::error::the APK has more than one signer"; exit 1; }
+          SIGNER_COLON=$(echo "$SIGNER" | tr '[:lower:]' '[:upper:]' | sed 's/../&:/g; s/:$//')
+          echo "SHA-256 (for APP_LINKS_ANDROID_SHA256): $SIGNER_COLON"
           "$TOOLS/aapt2" dump badging "dist/$APK" > "$RUNNER_TEMP/badging.txt"
           head -1 "$RUNNER_TEMP/badging.txt"
           grep -q "^package: name='app.openpost' versionCode='$ANDROID_VERSION_CODE'" "$RUNNER_TEMP/badging.txt" \

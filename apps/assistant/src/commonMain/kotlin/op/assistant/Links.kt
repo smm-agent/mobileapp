@@ -1,50 +1,31 @@
 package op.assistant
 
+import openpost.contract.AppJump
+import openpost.contract.WebLinks
+import openpost.contract.WebTarget
+
 /**
- * The assistant answers with the pages of the web (`/project/<id>/review`, …: its system prompt lists them). In the
- * app a page of a project is a screen of OpenPost, so such a link opens there — as the path of OpenPost's own routes
- * (`c/<conn>/p/<project>/…`, [openpost.contract.OpenPostConfig.at]). Null: not a page the app has — the caller opens
- * it in the browser.
- *
- * [address] is the server the chat talks to: an absolute link to it is read as its path. Only paths of this server
- * map; a link to another site never does.
+ * Resolves a link from the assistant's message (relative `/project/...` or absolute `https://<this-server>/...`)
+ * into an [AppJump] using the shared [WebLinks] parser. Returns `null` for external hosts, non-http(s) schemes,
+ * legacy numeric URLs, and web-only routes so the caller opens them in the browser (or ignores invalid schemes).
  */
-internal fun appPathOf(href: String, conn: String, address: String): String? {
+internal fun appJumpOf(href: String, conn: String, address: String): AppJump? {
     if (conn.isBlank()) return null
-    var path = href.trim()
-    val server = address.trimEnd('/')
-    if (path.startsWith("http://") || path.startsWith("https://")) {
-        if (server.isEmpty() || !(path == server || path.startsWith("$server/") || path.startsWith("$server?") || path.startsWith("$server#"))) return null
-        path = path.removePrefix(server)
+    val raw = href.trim()
+    val isAbsolute = raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)
+    if (isAbsolute) {
+        val serverOrigin = WebLinks.originOf(address) ?: return null
+        val linkOrigin = WebLinks.originOf(raw) ?: return null
+        if (linkOrigin != serverOrigin) return null
     }
-    if (!path.startsWith("/") || path.startsWith("//")) return null
-    val parts = path.substringBefore('#').substringBefore('?').trim('/').split('/').filter { it.isNotEmpty() }
-    if (parts.isEmpty()) return "projects"
-    if (parts[0] != "project" || parts.size < 2) return null
-    val project = parts[1]
-    if (project.isBlank() || '.' in project) return null
-    val base = "c/$conn/p/$project"
-    val rest = parts.drop(2)
-    return when (rest.firstOrNull()) {
-        null -> base
-        "review" -> "$base/review"
-        "tasks" -> if (rest.getOrNull(1) == "new") "$base/tasks/new" else "$base/tasks"
-        "task" -> rest.getOrNull(1)?.let { "$base/tasks/$it" }
-        "content" -> "$base/content" + (rest.getOrNull(1)?.let { "/$it" } ?: "")
-        "published" -> "$base/content/published"
-        "media" -> "$base/media"
-        "plans" -> "$base/plans" + (rest.getOrNull(1)?.let { "/$it" } ?: "")
-        "accounts" -> "$base/s/platforms"
-        "topics" -> "$base/s/themes"
-        "chunks" -> "$base/s/chunks"
-        "settings" -> "$base/s/settings"
-        "publication" -> {
-            val pub = rest.getOrNull(1) ?: return null
-            if (pub == "new") return null
-            // `/variant/<id>`: the variant is the app's «net» of the publication's path.
-            val variant = if (rest.getOrNull(2) == "variant") rest.getOrNull(3) else null
-            "$base/pub/$pub" + (variant?.let { "/$it" } ?: "")
-        }
-        else -> null
-    }
+    val target = WebLinks.parse(raw, defaultServer = address) ?: return null
+    if (target is WebTarget.WebOnly) return null
+    return WebLinks.toAppJump(target, conn, WebLinks.originOf(address))
 }
+
+/**
+ * Maps a web link to OpenPost's internal route path (`c/<conn>/p/<project>/…`, [openpost.contract.OpenPostConfig.at]).
+ * Kept as a convenience wrapper over [WebLinks].
+ */
+internal fun appPathOf(href: String, conn: String, address: String): String? =
+    (appJumpOf(href, conn, address) as? AppJump.OpenPost)?.config?.at

@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.CalendarClock
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Share2
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
 import cx.m42.superizer.kit.ButtonVariant
@@ -31,6 +32,7 @@ import op.LocalStore
 import op.Route
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Type
 import op.ui.kit.Chip
@@ -40,6 +42,7 @@ import op.ui.kit.RowLine
 import op.ui.kit.whenText
 import op.ui.parts.ChipRow
 import op.ui.parts.Label
+import op.ui.parts.RoundKey
 import op.ui.parts.Screen
 import op.ui.parts.Top
 import openpost.data.ContentPlan
@@ -66,6 +69,7 @@ private fun scheduleText(s: PlanSchedule?, cron: String): String = when (s?.freq
 fun PlansScreen(r: Route.Plans) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val l = rememberLoad(r.conn, r.project) { store.client.contentPlans(r.conn, r.project) }
     if (r.plan != null) {
         val plan = l.value?.firstOrNull { it.id == r.plan }
@@ -77,6 +81,7 @@ fun PlansScreen(r: Route.Plans) {
     }
     Screen {
         Top(tr("Контент-планы"), back = true) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r), tr("Контент-планы")) }
             Button(tr("Новый"), onClick = { app.go(r.copy(plan = "new")) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-plan"))
         }
         Loads(l) { plans ->
@@ -106,6 +111,7 @@ fun PlansScreen(r: Route.Plans) {
 private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val types = rememberLoad(r.conn, r.project, "types") { store.client.postTypes(r.conn, r.project) }
     val topics = rememberLoad(r.conn, r.project, "topics") { store.client.topics(r.conn, r.project) }
     var name by remember(plan?.id) { mutableStateOf(plan?.name ?: "") }
@@ -126,7 +132,9 @@ private fun PlanEditor(r: Route.Plans, plan: ContentPlan?) {
         if (plan?.ideasMode == true) IdeaNumbers(plan.ideas, plan.picks, plan.askIdeas) else IdeaNumbers(DEFAULT_IDEAS, DEFAULT_PICKS, plan?.askIdeas ?: true)
     }
     Screen {
-        Top(plan?.name ?: tr("Новый план"), plan?.let { tr("Следующий запуск: {0}", whenText(it.nextRunAt)) }, back = true)
+        Top(plan?.name ?: tr("Новый план"), plan?.let { tr("Следующий запуск: {0}", whenText(it.nextRunAt)) }, back = true) {
+            if (plan != null) RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r.copy(plan = plan.id)), plan.name) }
+        }
         Panel(gap = 10.dp) {
             Label(tr("Название"))
             Input(name, { name = it }, Modifier.fillMaxWidth().mark("plan-name"))

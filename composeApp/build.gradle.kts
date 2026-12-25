@@ -110,6 +110,10 @@ android {
         // last. The tag `android-<versionCode>` is what installed `github` builds compare. Local builds: 1.
         versionCode = providers.environmentVariable("ANDROID_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = "0.1.0"
+        manifestPlaceholders["appLinkHost"] =
+            providers.gradleProperty("APP_LINK_HOST").orNull?.takeIf { it.isNotBlank() }
+                ?: providers.environmentVariable("APP_LINK_HOST").orNull?.takeIf { it.isNotBlank() }
+                ?: "openpost.m42.cx"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

@@ -45,9 +45,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.composables.icons.lucide.Link
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.X
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
@@ -66,6 +66,7 @@ import op.Toasts
 import op.i18n.I18n
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.theme.Op
 import op.theme.Type
 import op.ui.kit.Chip
@@ -75,6 +76,8 @@ import op.ui.kit.RemoteImage
 import op.ui.kit.tap
 import openpost.contract.OpLinks
 import openpost.contract.PhotoEditorConfig
+import openpost.contract.WebLinks
+import openpost.contract.WebTarget
 import openpost.data.Chunk
 import openpost.data.Media
 import openpost.data.OpClient
@@ -107,14 +110,21 @@ internal class MarksState(val client: OpClient, val scope: CoroutineScope, val c
     var busy by mutableStateOf(false)
     val notes = mutableStateListOf<VideoNote>()
 
-    val pictures: List<Media> get() = variant?.media.orEmpty().filter { it.isImage }
+    private val currentRevMedia: List<Media>?
+        get() {
+            val v = variant ?: return null
+            val rev = v.currentRevision ?: v.revisions.firstOrNull { it.id == v.currentRevisionId }
+            return rev?.media ?: v.media
+        }
+
+    val pictures: List<Media> get() = currentRevMedia.orEmpty().filter { it.isImage }
     val picture: Media? get() = pictures.firstOrNull { it.id == mediaId } ?: pictures.firstOrNull()
     val shown: List<VideoNote> get() = notes.filter { it.mediaKind == "image" && (it.mediaId == null || it.mediaId == picture?.id) }.sortedBy { it.createdAt }
     val open: List<VideoNote> get() = shown.filter { it.status == "open" }
     val editable: Boolean get() = variant?.status in setOf("draft", "pending_review", "changes_requested", "approved")
 
     suspend fun start() {
-        val found = client.connectionFor(config.conn, config.project)
+        val found = client.connectionFor(config.conn, config.project, config.server)
         if (found == null) {
             problem = tr("Нет подключения с этим проектом")
             return
@@ -126,8 +136,31 @@ internal class MarksState(val client: OpClient, val scope: CoroutineScope, val c
 
     private suspend fun load() {
         val c = conn ?: return
-        client.variant(c, config.net).onSuccess { variant = it; problem = if (it.media.none { m -> m.isImage }) tr("В варианте нет картинки") else null }.onFailure { problem = it.message }
+        client.variant(c, config.net).onSuccess {
+            variant = it
+            val revMedia = (it.currentRevision ?: it.revisions.firstOrNull { r -> r.id == it.currentRevisionId })?.media ?: it.media
+            problem = if (revMedia.none { m -> m.isImage }) tr("В варианте нет картинки") else null
+        }.onFailure { problem = it.message }
         client.videoNotes(c, config.net).onSuccess { notes.clear(); notes.addAll(it) }
+    }
+
+    fun link(): String {
+        val c = conn ?: config.conn
+        val server = client.serverOf(c) ?: config.server
+        if (!server.isNullOrBlank()) {
+            return WebLinks.url(
+                server,
+                WebTarget.ImageMarks(
+                    server = server,
+                    projectId = config.project,
+                    publicationId = config.pub,
+                    variantId = config.net,
+                    imageId = picture?.id?.takeIf { it != pictures.firstOrNull()?.id },
+                    noteId = selected,
+                ),
+            )
+        }
+        return OpLinks.marks(config.copy(conn = c, media = picture?.id, mark = selected, view = view))
     }
 
     private fun act(done: String, block: suspend (String) -> Unit) {
@@ -179,7 +212,7 @@ internal fun MarksScreen(e: PhotoEditorInstance) {
     I18n.lang = if (lang.startsWith("en")) "en" else "ru"
     val s = e.state
     LaunchedEffect(s) { s.start() }
-    val clipboard = LocalClipboardManager.current
+    val share = rememberLinkSharer { s.toasts.show(tr("Ссылка скопирована")) }
     OpSurface(dark = Kit.colors.isDark, toasts = e.toasts, pictureHttp = { e.client.pictureHttp }, absolute = e.client::absolute) {
         SystemBackHandler(enabled = s.draft != null || s.view != null || s.selected != null) {
             if (s.draft != null) s.draft = null else if (s.view != null) s.view = null else s.selected = null
@@ -193,9 +226,8 @@ internal fun MarksScreen(e: PhotoEditorInstance) {
                         Text(tr("Метки на картинке"), style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                         Text(s.variant?.publication?.name ?: "", style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(Lucide.Link, tr("Ссылка"), onClick = {
-                        clipboard.setText(AnnotatedString(OpLinks.marks(s.config.copy(conn = s.conn ?: s.config.conn, media = s.picture?.id, mark = s.selected, view = s.view))))
-                        s.toasts.show(tr("Ссылка скопирована"))
+                    IconButton(Lucide.Share2, tr("Поделиться"), onClick = {
+                        share(s.link(), s.variant?.publication?.name)
                     }, modifier = Modifier.mark("marks:link"))
                     Button(tr("Отправить"), onClick = { s.view = "send" }, enabled = s.open.isNotEmpty() && s.variant?.status == "pending_review", size = ButtonSize.Sm, leadingIcon = Lucide.Send, modifier = Modifier.mark("marks:send"))
                 }

@@ -29,6 +29,7 @@ internal class AssistantWords(lang: String) {
     val retry = t("Повторить", "Retry")
     val close = t("Закрыть", "Close")
     val back = t("Назад", "Back")
+    val share = t("Поделиться", "Share")
     val loading = t("Загрузка…", "Loading…")
     val notConnected = t("Ассистент не подключён", "The assistant is not connected")
     val noConversations = t("Диалогов пока нет", "No conversations yet")

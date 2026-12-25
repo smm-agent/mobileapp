@@ -1197,4 +1197,15 @@ val En: Map<String, String> = mapOf(
     "агент советует" to "agent's pick",
     "Своя идея или пожелание (необязательно)" to "Your own idea or a wish (optional)",
     "Взять в работу ({0})" to "Take ({0})",
+    // Universal links & sharing
+    "Поделиться" to "Share",
+    "Войдите на {0}, чтобы открыть ссылку" to "Sign in to {0} to open the link",
+    "Войдите снова, чтобы открыть ссылку" to "Sign in again to open the link",
+    "Нет доступа к проекту" to "No access to the project",
+    "Нет доступа к проекту в текущем аккаунте" to "No access to this project in the current account",
+    "Аккаунты для {0} не видят этот проект." to "Accounts for {0} cannot see this project.",
+    "Открыть в браузере" to "Open in browser",
+    "Добавить другой аккаунт" to "Add another account",
+    "Проектов пока нет" to "No projects yet",
+    "Создайте проект в веб-версии или выберите другое подключение." to "Create a project on the web or pick another connection.",
 )

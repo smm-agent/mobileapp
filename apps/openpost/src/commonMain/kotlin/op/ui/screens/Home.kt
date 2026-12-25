@@ -25,6 +25,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.TriangleAlert
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
@@ -38,6 +39,7 @@ import op.Route
 import op.Tab
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Type
 import op.ui.kit.Grid
@@ -56,6 +58,7 @@ import op.ui.kit.formatLabel
 import op.ui.kit.whenText
 import op.ui.parts.NetBadge
 import op.ui.parts.Progress
+import op.ui.parts.RoundKey
 import op.ui.parts.Thumb
 import op.ui.parts.plainText
 import openpost.data.Task
@@ -69,6 +72,7 @@ import openpost.data.tasks
 fun HomeScreen(conn: String, projectId: String) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val p = store.project(conn, projectId)
     LaunchedEffect(conn) { store.refreshAssistant(conn) }
     val running = rememberLoad(conn, projectId, "running") { store.client.tasks(conn, projectId, listOf("claimed"), 10) }
@@ -90,6 +94,7 @@ fun HomeScreen(conn: String, projectId: String) {
                 Text(p.name, variant = if (phone) TextVariant.H2 else TextVariant.H1, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(store.connection(conn)?.title ?: "", variant = TextVariant.Muted)
             }
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, Route.Home(conn, projectId)), p.name) }
             Button(onClick = { app.go(Route.TaskNew(conn, projectId)) }, Modifier.mark("new-task"), size = if (phone) ButtonSize.Sm else ButtonSize.Default) {
                 Icon(Lucide.Plus, null, size = 18.dp)
                 Text(if (phone) tr("Задание") else tr("Создать задание"))

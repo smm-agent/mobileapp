@@ -31,6 +31,7 @@ import com.composables.icons.lucide.Image
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Upload
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
@@ -47,6 +48,7 @@ import op.mark
 import op.media.PlayerController
 import op.media.VideoSurface
 import op.media.rememberFilePicker
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Type
 import op.ui.kit.Chip
@@ -63,6 +65,7 @@ import op.ui.parts.Top
 import openpost.data.Media
 import openpost.data.deleteMedia
 import openpost.data.media
+import openpost.data.mediaItem
 import openpost.data.uploadMedia
 
 private const val MAX_UPLOAD = 100L * 1024 * 1024
@@ -113,13 +116,24 @@ fun MediaScreen(r: Route.Media) {
             }
         }
     }
-    l.value?.items?.firstOrNull { it.id == r.item }?.let { m -> MediaView(r, m) }
+    val listed = l.value?.items?.firstOrNull { it.id == r.item }
+    var fetched by remember(r.conn, r.item) { mutableStateOf<Media?>(null) }
+    LaunchedEffect(r.conn, r.item, l.value, listed) {
+        val id = r.item
+        if (id != null && l.value != null && listed == null) {
+            store.client.mediaItem(r.conn, id).onSuccess { fetched = it }
+        } else if (id == null || listed != null) {
+            fetched = null
+        }
+    }
+    (listed ?: fetched?.takeIf { it.id == r.item })?.let { m -> MediaView(r, m) }
 }
 
 @Composable
 private fun MediaView(r: Route.Media, m: Media) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     var confirm by remember { mutableStateOf(false) }
     Dialog({ app.go(r.copy(item = null)) }, m.name, listOfNotNull(sizeText(m.size), duration(m), whenText(m.createdAt)).joinToString(" · ")) {
         if (m.isVideo) {
@@ -131,6 +145,7 @@ private fun MediaView(r: Route.Media, m: Media) {
             Button(if (playing) tr("Пауза") else tr("Пуск"), onClick = { player.toggle() }, variant = ButtonVariant.Outline, leadingIcon = if (playing) Lucide.Pause else Lucide.Play, modifier = Modifier.mark("media-play"))
         } else RemoteImage(r.conn, m.url, Modifier.fillMaxWidth().height(320.dp), ContentScale.Fit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(tr("Поделиться"), onClick = { share(shareLink(store, r.copy(item = m.id)), m.name) }, variant = ButtonVariant.Outline, size = ButtonSize.Sm, leadingIcon = Lucide.Share2, modifier = Modifier.mark("media-share"))
             Button(tr("Удалить"), onClick = { confirm = true }, variant = ButtonVariant.Destructive, size = ButtonSize.Sm, modifier = Modifier.mark("media-delete"))
         }
     }

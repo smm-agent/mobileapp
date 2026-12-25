@@ -33,11 +33,17 @@ import op.OpenPostApp
 import op.assistant.AssistantApp
 import op.editor.VideoEditorApp
 import op.photo.PhotoEditorApp
+import openpost.contract.AppJump
 import openpost.contract.OP_SCHEME
 import openpost.contract.OpApps
 import openpost.contract.OpLinks
+import openpost.contract.OpPendingLink
 import openpost.contract.OpPhonePush
 import openpost.contract.OpSession
+import openpost.contract.WebLinks
+import openpost.contract.WebTarget
+import openpost.contract.projectIdOrNull
+import openpost.contract.serverOrNull
 import openpost.data.MobileApi
 import openpost.data.OpClient
 import openpost.data.Session
@@ -71,6 +77,20 @@ class OpenPostHost(
         }
     }
 
+    /** Carries an incoming HTTPS universal link across sign-in or QR pairing. */
+    val pendingLink: OpPendingLink = object : OpPendingLink {
+        private var url: String? = null
+        override fun peek(): String? = url
+        override fun save(url: String) {
+            this.url = url
+        }
+        override fun consume(): String? = url.also { url = null }
+        override fun clear() {
+            url = null
+        }
+        override fun deliver(url: String) = this@OpenPostHost.deliver(url)
+    }
+
     val superizer: Superizer = Superizer.build(scope) {
         host(HostInfo("OpenPost", "0.1.0", "dev", currentPlatform(), SuperizerContract.VERSION, debug = debug))
         scheme(OP_SCHEME)
@@ -85,6 +105,7 @@ class OpenPostHost(
         service(OpSession.Key, session as OpSession)
         service(OpClient.Key, client)
         service(OpPhonePush.Key, phonePush)
+        service(OpPendingLink.Key, pendingLink)
         platformSections.forEach { hostSection(it) }
     }
 
@@ -137,12 +158,48 @@ class OpenPostHost(
         return false
     }
 
-    /** A link from outside — `openpost://app/…` or the web's QR `openpost://connect?…` — by whatever door it came. */
+    /**
+     * A link from outside — `openpost://app/…`, the web's QR `openpost://connect?…`, or an HTTPS universal/app link.
+     * Strictly synchronous (never awaits the network before calling `superizer.route.deliver`), so cold start never
+     * races with `SuperizerShell.restoreLastSession()`.
+     */
     fun deliver(link: String) {
-        if (!link.startsWith("$OP_SCHEME://")) return
-        val connect = "$OP_SCHEME://connect"
-        // The QR is OpenPost's «Подключить» screen with what it says; its parameters keep their encoding.
-        superizer.route.deliver(if (link.startsWith("$connect?")) OpLinks.open("connect/manual?" + link.substringAfter('?')) else link)
+        if (link.startsWith("$OP_SCHEME://")) {
+            val connect = "$OP_SCHEME://connect"
+            // The QR is OpenPost's «Подключить» screen with what it says; keep pendingLink so QR login finishes the jump.
+            superizer.route.deliver(if (link.startsWith("$connect?")) OpLinks.open("connect/manual?" + link.substringAfter('?')) else link)
+            return
+        }
+        val target = WebLinks.parse(link) ?: return
+        if (target is WebTarget.WebOnly) {
+            op.media.openInExternalBrowser(target.url)
+            return
+        }
+        val origin = target.serverOrNull ?: return
+        val matching = session.connections.value.filter { WebLinks.originOf(it.server) == origin }
+        if (matching.isEmpty()) {
+            pendingLink.save(link)
+            superizer.route.deliver(OpLinks.open("connect/password?server=${OpLinks.encode(origin)}"))
+            return
+        }
+        val active = matching.filter { it.signedIn }
+        if (active.isEmpty()) {
+            pendingLink.save(link)
+            superizer.route.deliver(OpLinks.open("connections?item=${OpLinks.encode(matching.first().id)}"))
+            return
+        }
+        val conn = when {
+            active.size == 1 -> active.single().id
+            target.projectIdOrNull != null -> OpLinks.UNRESOLVED
+            else -> active.first().id
+        }
+        val jump = WebLinks.toAppJump(target, conn, origin) ?: return
+        when (jump) {
+            is AppJump.OpenPost -> superizer.route.deliver(OpLinks.open(jump.config.at.orEmpty()))
+            is AppJump.VideoEditor -> superizer.route.deliver(OpLinks.edits(jump.config))
+            is AppJump.PhotoEditor -> superizer.route.deliver(OpLinks.marks(jump.config))
+            is AppJump.Assistant -> superizer.route.deliver(OpLinks.chat(jump.config))
+        }
     }
 }
 

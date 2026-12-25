@@ -15,6 +15,8 @@ import op.i18n.tr
 import op.media.PlayerController
 import openpost.contract.OpLinks
 import openpost.contract.VideoEditorConfig
+import openpost.contract.WebLinks
+import openpost.contract.WebTarget
 import openpost.data.Media
 import openpost.data.OpClient
 import openpost.data.Revision
@@ -171,8 +173,11 @@ internal class EditorState(
 
     val now: Double get() = player.positionMs.value / 1000.0
 
+    /** Whether [config.revId] was already resolved to a revision number. */
+    private var revIdResolved = false
+
     suspend fun start() {
-        val found = client.connectionFor(config.conn, config.project)
+        val found = client.connectionFor(config.conn, config.project, config.server)
         if (found == null) {
             problem = tr("Нет подключения с этим проектом")
             return
@@ -188,6 +193,10 @@ internal class EditorState(
         client.variantForEditing(c, config.net).onSuccess { v ->
             val before = media?.id
             variant = v
+            if (!revIdResolved && version == null && config.revId != null) {
+                revIdResolved = true
+                v.revisions.firstOrNull { it.id == config.revId }?.let { version = it.number }
+            }
             problem = null
             val m = media
             if (m == null) problem = tr("В варианте нет видео")
@@ -210,8 +219,27 @@ internal class EditorState(
         scope.launch { client.mediaUrl(c, m.id).onSuccess { url = it } }
     }
 
-    /** The forwardable link of what is on screen. */
-    fun link(): String = OpLinks.edits(config.copy(conn = conn ?: config.conn, v = version, t = now.toInt(), note = selected, view = view))
+    /** The canonical HTTPS link of what is on screen (falls back to `openpost://` only when no server is known). */
+    fun link(): String {
+        val c = conn ?: config.conn
+        val server = client.serverOf(c) ?: config.server
+        val tSec = now.takeIf { it.isFinite() && it >= 0.0 }?.let { kotlin.math.round(it * 10.0) / 10.0 }
+        if (!server.isNullOrBlank()) {
+            return WebLinks.url(
+                server,
+                WebTarget.VideoEdits(
+                    server = server,
+                    projectId = config.project,
+                    publicationId = config.pub,
+                    variantId = config.net,
+                    revisionId = revision?.id ?: config.revId,
+                    t = tSec,
+                    noteId = selected,
+                ),
+            )
+        }
+        return OpLinks.edits(config.copy(conn = c, v = version, revId = revision?.id ?: config.revId, t = tSec, note = selected, view = view))
+    }
 
     /** A picked file for an «image» or «audio» edit: uploaded, then named in the draft. */
     fun attach(name: String, mimeType: String, bytes: ByteArray) {

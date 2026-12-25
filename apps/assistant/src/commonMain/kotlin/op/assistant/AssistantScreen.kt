@@ -72,6 +72,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Paperclip
 import com.composables.icons.lucide.PlugZap
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Square
 import com.composables.icons.lucide.SquarePen
@@ -257,6 +258,15 @@ private fun ChatHeader(state: AssistantState, words: AssistantWords, instance: A
             }
         }
         if (state.loading || state.busy) Spinner(size = 16.dp, modifier = Modifier.testTag("assistant:busy"))
+        val share = op.media.rememberLinkSharer()
+        instance.shareUrl()?.let { url ->
+            IconButton(
+                Lucide.Share2,
+                contentDescription = words.share,
+                onClick = { share(url, state.title.ifBlank { words.title }) },
+                modifier = Modifier.testTag("assistant:share"),
+            )
+        }
         if (!wide) {
             IconButton(
                 Lucide.History,

@@ -47,6 +47,7 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         initPrefs(this)
         AndroidHost.init(this)
+        op.media.initLinkPlatform(this)
         createChannels()
         val host = Holder.host(applicationContext)
         val updates = Holder.updates(applicationContext)

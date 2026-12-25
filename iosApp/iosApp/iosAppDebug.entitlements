@@ -10,5 +10,9 @@
 	-->
 	<key>aps-environment</key>
 	<string>development</string>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:openpost.m42.cx</string>
+	</array>
 </dict>
 </plist>

@@ -83,6 +83,7 @@ internal class OpenPostInstance(
         openEditor = ::openEditor,
         openAppSettings = { runtime.navigation.openSettings() },
         phonePush = runtime.service(openpost.contract.OpPhonePush.Key),
+        pendingLink = runtime.service(openpost.contract.OpPendingLink.Key),
         openAssistant = ::openAssistant,
     )
 
@@ -100,13 +101,27 @@ internal class OpenPostInstance(
             }
         }
         runtime.scope.launch {
-            // A link made on another device names a connection this one does not have.
+            // A link made on another device or an unresolved universal link names `~` (or an unknown conn).
             (app.route as? Route.InProject)?.let { r ->
                 val who = noticeWho(config.at)
-                val conn = client.connectionFor(r.conn, r.project, who?.first, who?.second)
-                if (conn != null && conn != r.conn) app.go(parseRoute(r.path().replaceFirst("c/${r.conn}/", "c/$conn/"), Route.Projects()))
+                val server = who?.first ?: unresolvedServer(config.at)
+                val conn = client.connectionFor(r.conn, r.project, server, who?.second)
+                if (conn != null && conn != r.conn) {
+                    app.replace(parseRoute(r.path().replaceFirst("c/${r.conn}/", "c/$conn/"), Route.Projects()))
+                } else if (conn == null && r.conn == OpLinks.UNRESOLVED && server != null) {
+                    app.replace(Route.NoAccess(server = server, url = WebRoutes.fallbackUrl(r, server)))
+                }
             }
             store.refreshProjects()
+            // `/agents` and `/profile` need a project context for Route.Section.
+            (app.route as? Route.ServerSection)?.let { s ->
+                val chosenConn = s.conn.takeIf { it.isNotEmpty() && store.projects[it]?.isNotEmpty() == true }
+                    ?: store.firstProject()?.first
+                val firstProj = chosenConn?.let { store.projects[it]?.firstOrNull()?.id }
+                if (chosenConn != null && firstProj != null) {
+                    app.replace(Route.Section(chosenConn, firstProj, s.name))
+                }
+            }
             // A fresh start with nothing chosen: the first project's home rather than the list of one.
             if (app.route is Route.Projects && app.conn.isEmpty() && !linked) {
                 val first = store.firstProject()
@@ -140,10 +155,10 @@ internal class OpenPostInstance(
     private fun openEditor(to: Route.InProject) {
         val target = when (to) {
             is Route.Edits -> OpApps.VideoEditor to OpConfigs.videoEditor(
-                VideoEditorConfig(to.conn, to.project, to.pub, to.net, to.version, to.t, to.note, to.view),
+                VideoEditorConfig(to.conn, to.project, to.pub, to.net, to.version, to.revId, to.t, to.note, to.view),
             )
             is Route.Marks -> OpApps.PhotoEditor to OpConfigs.photoEditor(
-                PhotoEditorConfig(to.conn, to.project, to.pub, to.net, mark = to.mark, view = to.view),
+                PhotoEditorConfig(to.conn, to.project, to.pub, to.net, media = to.media, mark = to.mark, view = to.view),
             )
             else -> return
         }

@@ -25,6 +25,7 @@ import openpost.contract.OpConfigs
 import openpost.contract.OpLinks
 import openpost.contract.OpenPostConfig
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 import openpost.contract.VideoEditorConfig
 import openpost.data.OpClient
 
@@ -58,7 +59,7 @@ internal class VideoEditorInstance(val runtime: InstanceRuntime, val config: Vid
 
     val client: OpClient = runtime.service(OpClient.Key) ?: error("the video editor needs the OpClient service of its shell")
     val toasts = Toasts(runtime.scope)
-    val player = PlayerController().also { p -> config.t?.let { p.seekTo(it * 1000L) } }
+    val player = PlayerController().also { p -> config.t?.let { p.seekTo((it * 1000.0).roundToLong()) } }
     val state = EditorState(client, runtime.scope, config, player, toasts)
 
     /**

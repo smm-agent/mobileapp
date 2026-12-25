@@ -37,12 +37,16 @@ public data class VideoEditorConfig(
     val net: String = "",
     /** The revision number; null — the latest. */
     val v: Int? = null,
-    /** The moment, in seconds. */
-    val t: Int? = null,
+    /** The revision UUID from a web URL (`/revision/<uuid>`), resolved against `variant.revisions` once loaded. */
+    val revId: String? = null,
+    /** The moment, in seconds (fractional allowed, e.g. `12.5`). */
+    val t: Double? = null,
     /** The chosen edit (video note id). */
     val note: String? = null,
     /** The open panel: new | list | thread | send | versions | area | range | move | full. */
     val view: String? = null,
+    /** Server origin for multi-account resolution when [conn] is [OpLinks.UNRESOLVED]. */
+    val server: String? = null,
     /** Opened by a link, so nothing in the app opened it: «Готово» leads to its publication. */
     val linked: Boolean = false,
 )
@@ -58,6 +62,8 @@ public data class PhotoEditorConfig(
     val media: String? = null,
     val mark: String? = null,
     val view: String? = null,
+    /** Server origin for multi-account resolution when [conn] is [OpLinks.UNRESOLVED]. */
+    val server: String? = null,
     val linked: Boolean = false,
 )
 
@@ -127,12 +133,15 @@ public object OpLinks {
 
     public fun videoEditorConfig(q: Map<String, String>): VideoEditorConfig = VideoEditorConfig(
         conn = q["conn"].orEmpty(), project = q["project"].orEmpty(), pub = q["pub"].orEmpty(), net = q["net"].orEmpty(),
-        v = q["v"]?.toIntOrNull(), t = q["t"]?.toIntOrNull(), note = q["note"], view = q["view"], linked = true,
+        v = q["v"]?.toIntOrNull(), revId = q["revId"]?.takeIf { it.isNotBlank() },
+        t = q["t"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 },
+        note = q["note"], view = q["view"], server = q["server"]?.takeIf { it.isNotBlank() }, linked = true,
     )
 
     public fun photoEditorConfig(q: Map<String, String>): PhotoEditorConfig = PhotoEditorConfig(
         conn = q["conn"].orEmpty(), project = q["project"].orEmpty(), pub = q["pub"].orEmpty(), net = q["net"].orEmpty(),
-        v = q["v"]?.toIntOrNull(), media = q["media"], mark = q["mark"], view = q["view"], linked = true,
+        v = q["v"]?.toIntOrNull(), media = q["media"], mark = q["mark"], view = q["view"],
+        server = q["server"]?.takeIf { it.isNotBlank() }, linked = true,
     )
 
     public fun assistantConfig(q: Map<String, String>): AssistantConfig =
@@ -141,11 +150,14 @@ public object OpLinks {
     public fun open(at: String): String = "$OP_SCHEME://app/${OpApps.OpenPost}/$OPEN" + query("at" to at)
 
     public fun edits(c: VideoEditorConfig): String = "$OP_SCHEME://app/${OpApps.VideoEditor}/$EDITS" + query(
-        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net, "v" to c.v, "t" to c.t, "note" to c.note, "view" to c.view,
+        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net,
+        "v" to c.v, "revId" to c.revId, "t" to c.t?.let(WebLinks::formatTimeParam),
+        "note" to c.note, "view" to c.view, "server" to c.server,
     )
 
     public fun marks(c: PhotoEditorConfig): String = "$OP_SCHEME://app/${OpApps.PhotoEditor}/$MARKS" + query(
-        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net, "v" to c.v, "media" to c.media, "mark" to c.mark, "view" to c.view,
+        "conn" to c.conn, "project" to c.project, "pub" to c.pub, "net" to c.net,
+        "v" to c.v, "media" to c.media, "mark" to c.mark, "view" to c.view, "server" to c.server,
     )
 
     public fun chat(c: AssistantConfig): String = "$OP_SCHEME://app/${OpApps.Assistant}/$CHAT" + query("conn" to c.conn, "c" to c.c)

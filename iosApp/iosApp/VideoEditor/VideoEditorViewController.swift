@@ -74,7 +74,7 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
     private lazy var closeKey = KeyButton("xmark", label: editor.tr("Закрыть"), key: "close")
     private let titleLabel = UILabel()
     private let versionsButton = UIButton(type: .system)
-    private lazy var linkKey = KeyButton("link", label: editor.tr("Ссылка"), key: "link")
+    private lazy var linkKey = KeyButton("square.and.arrow.up", label: editor.tr("Поделиться"), key: "link")
     private lazy var frameView = FrameView(playerView: player.view)
     private lazy var transport = TransportView(editor: editor)
     private let clock = UILabel()
@@ -331,8 +331,14 @@ final class VideoEditorViewController: UIViewController, UIAdaptivePresentationC
         versionsButton.addAction(UIAction { [weak self] _ in self?.editor.setView(view: "versions") }, for: .touchUpInside)
         linkKey.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            UIPasteboard.general.string = self.editor.shareLink()
-            self.showLocalToast(self.editor.tr("Ссылка скопирована"))
+            let link = self.editor.shareLink()
+            let item: Any = URL(string: link) ?? link
+            let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
+            if let popover = sheet.popoverPresentationController {
+                popover.sourceView = self.linkKey
+                popover.sourceRect = self.linkKey.bounds
+            }
+            self.present(sheet, animated: true)
         }, for: .touchUpInside)
 
         transport.full.addAction(UIAction { [weak self] _ in self?.editor.setView(view: "full") }, for: .touchUpInside)

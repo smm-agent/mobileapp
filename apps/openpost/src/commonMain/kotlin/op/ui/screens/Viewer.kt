@@ -58,6 +58,7 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Pause
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Scissors
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.VolumeX
 import com.composables.icons.lucide.X
@@ -83,6 +84,7 @@ import op.mark
 import op.media.PlayerController
 import op.media.VideoSurface
 import op.media.drawsOverVideo
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.safeArea
 import op.storyRunKey
@@ -230,6 +232,8 @@ private fun Pages(r: Route.Stories, pages: List<FeedItem>, fresh: Map<String, Fe
         ViewerTop(
             if (pages.size > 1) "${pager.currentPage + 1} / ${pages.size}" else null,
             sound = if (cur.v.video != null) !store.muted else null, onSound = { store.muted = !store.muted }, onClose = { app.back() },
+            shareUrl = shareLink(store, Route.Pub(cur.conn, cur.publication.projectId, cur.v.publicationId, cur.v.id)),
+            shareTitle = cur.publication.name,
         )
     }
 
@@ -245,8 +249,17 @@ private fun Pages(r: Route.Stories, pages: List<FeedItem>, fresh: Map<String, Fe
 
 /** Over every page and still while they move: the way out, the place in the run, the sound ([sound] null — nothing to hear). */
 @Composable
-private fun ViewerTop(place: String?, sound: Boolean?, onSound: () -> Unit, onClose: () -> Unit) {
+private fun ViewerTop(
+    place: String?,
+    sound: Boolean?,
+    onSound: () -> Unit,
+    onClose: () -> Unit,
+    shareUrl: String? = null,
+    shareTitle: String? = null,
+) {
     val safe = safeArea()
+    val app = LocalApp.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     Row(
         Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))).padding(top = safe.top).height(TopBar).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -254,6 +267,9 @@ private fun ViewerTop(place: String?, sound: Boolean?, onSound: () -> Unit, onCl
         Box(Modifier.size(44.dp).mark("stories:close").tap(CircleShape, hover = false, onClick = onClose), contentAlignment = Alignment.Center) { Icon(Lucide.X, tr("Закрыть"), size = 24.dp, tint = Color.White) }
         Spacer(Modifier.weight(1f))
         if (place != null) Text(place, Modifier.mark("stories:place").padding(horizontal = 6.dp), style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+        if (shareUrl != null) Box(Modifier.size(44.dp).mark("stories:share").tap(CircleShape, hover = false) { share(shareUrl, shareTitle) }, contentAlignment = Alignment.Center) {
+            Icon(Lucide.Share2, tr("Поделиться"), size = 20.dp, tint = Color.White)
+        }
         if (sound != null) Box(Modifier.size(44.dp).mark("stories:sound").tap(CircleShape, hover = false, onClick = onSound), contentAlignment = Alignment.Center) {
             Icon(if (sound) Lucide.Volume2 else Lucide.VolumeX, if (sound) tr("Выключить звук") else tr("Включить звук"), size = 22.dp, tint = Color.White)
         }

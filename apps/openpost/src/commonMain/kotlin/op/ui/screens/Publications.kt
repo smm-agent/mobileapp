@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Layers
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Share2
 import cx.m42.superizer.kit.Kit
 import cx.m42.superizer.kit.Text
 import op.LocalApp
@@ -28,6 +29,7 @@ import op.LocalStore
 import op.Route
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Type
 import op.ui.kit.Chip
@@ -43,6 +45,7 @@ import op.ui.parts.ChipRow
 import op.ui.parts.ColorPill
 import op.ui.parts.Label
 import op.ui.parts.NetBadge
+import op.ui.parts.RoundKey
 import op.ui.parts.Screen
 import op.ui.parts.Top
 import openpost.data.Audience
@@ -171,6 +174,7 @@ fun PublicationsList(r: Route.Tasks) {
 internal fun PubOverview(r: Route.Pub, p: Publication) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val auds = rememberLoad(r.conn, r.project) { store.client.audiences(r.conn, r.project) }
     val tasks = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
     val byAccount = audienceByAccount(auds.value.orEmpty())
@@ -180,7 +184,9 @@ internal fun PubOverview(r: Route.Pub, p: Publication) {
     val groups = vs.groupBy { v -> v.accountId?.let { byAccount[it] } }
     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
     Screen {
-        Top(p.name, rollupLabel(p.rollup))
+        Top(p.name, rollupLabel(p.rollup)) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r.copy(view = null)), p.name) }
+        }
         Panel(gap = 6.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { vs.forEach { NetDot(it) } }
             Text(

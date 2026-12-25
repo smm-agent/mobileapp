@@ -129,6 +129,11 @@ public suspend fun OpClient.media(conn: String, project: String, kind: String? =
     "media", MediaPage.serializer(), vars("p" to project, "k" to kind, "l" to limit),
 )
 
+public suspend fun OpClient.mediaItem(conn: String, id: String): Result<Media> = query(
+    conn, "query(\$id: ID!) { mediaItem(id: \$id) { ${Gq.MEDIA} } }",
+    "mediaItem", Media.serializer(), vars("id" to id),
+)
+
 public suspend fun OpClient.deleteMedia(conn: String, id: String): Result<Unit> = run(conn, "mutation(\$id: ID!) { deleteMedia(id: \$id) }", vars("id" to id))
 
 // ── directories ──

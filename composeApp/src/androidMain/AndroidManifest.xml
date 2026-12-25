@@ -3,6 +3,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- Android 11+ (API 30+): lets openInExternalBrowser see installed browsers for WebOnly links. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:label="OpenPost"
@@ -25,6 +34,18 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="openpost" />
+            </intent-filter>
+            <!-- Verified HTTPS App Links: exact paths for top-level screens, pathPrefix only for /project/. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="${appLinkHost}" />
+                <data android:path="/" />
+                <data android:path="/agents" />
+                <data android:path="/profile" />
+                <data android:path="/assistant" />
+                <data android:pathPrefix="/project/" />
             </intent-filter>
         </activity>
 

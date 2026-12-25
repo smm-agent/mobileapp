@@ -77,8 +77,10 @@ import cx.m42.superizer.kit.Kit
 import cx.m42.superizer.kit.Text
 import op.LocalApp
 import op.Route
+import op.WebRoutes
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.path
 import op.theme.Op
 import op.theme.Type
@@ -139,8 +141,21 @@ internal fun Variant.tall() = format == "story" || format == "short" || format =
     (video != null && format != "article" && network !in setOf("threads", "bluesky", "hackernews", "devto"))
 private fun Variant.picture() = media.firstOrNull { it.isImage }
 
-/** The link that opens this very screen in OpenPost: `openpost://app/openpost/open?at=…`. */
-fun shareLink(r: Route): String = OpLinks.open(r.path())
+/**
+ * Canonical HTTPS link for [r] on its connection's server (falls back to `openpost://` only if no server is known).
+ * Pass [revId] when sharing a specific revision so the web URL carries `/revision/<uuid>`.
+ */
+fun shareLink(store: op.OpStore, r: Route, revId: String? = null, calendarDate: String? = null): String {
+    val conn = when (r) {
+        is Route.InProject -> r.conn
+        is Route.Notifications -> r.f
+        is Route.ServerSection -> r.conn
+        else -> null
+    }
+    val server = conn?.let { store.connection(it)?.server }?.takeIf { it.isNotBlank() }
+    if (server != null) return WebRoutes.url(server = server, route = r, revId = revId, calendarDate = calendarDate)
+    return OpLinks.open(r.path())
+}
 
 /**
  * 07 — a publication: its variants by platform, each shown the way the platform shows it, with its text, its
@@ -174,7 +189,7 @@ fun PubScreen(r: Route.Pub) {
 private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     val app = LocalApp.current
     val store = LocalStore.current
-    val clipboard = LocalClipboardManager.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val phone = compact
     val density = LocalDensity.current
     // A swipe across the screen goes to the next platform (right to left) or the one before it (left to right).
@@ -200,7 +215,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
     val openEditor = if (v.video != null) ({ app.go(Route.Edits(r.conn, r.project, p.id, v.id, v.currentRevisionNumber)) }) else null
     Screen(bottom = { Decision(r, p, v, { app.go(r.copy(net = v.id, view = "revise")) }, { app.go(r.copy(net = v.id, view = "decline")) }) }, modifier = swipe) {
         Top(p.name, listOfNotNull(p.topic?.name, whenText(v.effectiveScheduledAt ?: p.scheduledAt)).joinToString(" · ")) {
-            RoundKey(Lucide.Link, tr("Ссылка"), "link") { clipboard.setText(AnnotatedString(shareLink(r.copy(net = v.id)))); app.toast(tr("Ссылка скопирована")) }
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r.copy(net = v.id, view = null)), p.name) }
         }
         // Whether some account of the project has no variant here yet: only then «+ Площадка» is offered.
         val accounts = rememberLoad(r.conn, p.projectId) { store.client.accounts(r.conn, p.projectId) }.value
@@ -603,6 +618,8 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
 @Composable
 private fun PreviewAll(r: Route.Pub, p: Publication) {
     val app = LocalApp.current
+    val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     @Composable
     fun head(v: Variant) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         NetBadge(Nets.of(v.network), 24.dp)
@@ -610,7 +627,9 @@ private fun PreviewAll(r: Route.Pub, p: Publication) {
         StatusPill(v.status)
     }
     Screen {
-        Top(tr("Все площадки рядом"), p.name)
+        Top(tr("Все площадки рядом"), p.name) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r.copy(view = null)), p.name) }
+        }
         if (compact) {
             val start = p.variants.indexOfFirst { it.id == r.net }.coerceAtLeast(0)
             val pager = rememberPagerState(start) { p.variants.size }
@@ -666,12 +685,15 @@ private fun author(rev: Revision): String = if (rev.authorType == "agent") tr("�
 private fun HistoryView(r: Route.Pub, p: Publication, v: Variant) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val revs = v.revisions.sortedBy { it.number }
     if (revs.isEmpty()) {
         Screen { Top(tr("История версий"), p.name); EmptyState(Lucide.History, tr("Версий нет"), tr("У варианта ещё нет сохранённых версий")) }
         return
     }
-    val sel = revs.firstOrNull { it.number == r.v } ?: revs.last()
+    val sel = revs.firstOrNull { r.v != null && it.number == r.v }
+        ?: revs.firstOrNull { r.revId != null && it.id == r.revId }
+        ?: revs.last()
     val prev = revs.getOrNull(revs.indexOf(sel) - 1)
     var plain by remember { mutableStateOf(false) }
     val versions: @Composable () -> Unit = {
@@ -746,7 +768,11 @@ private fun HistoryView(r: Route.Pub, p: Publication, v: Variant) {
         }
     }
     Screen {
-        Top(tr("История версий"), "${p.name} · ${Nets.of(v.network).title}")
+        Top(tr("История версий"), "${p.name} · ${Nets.of(v.network).title}") {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") {
+                share(shareLink(store, r.copy(net = v.id, view = "history", v = sel.number, revId = sel.id), revId = sel.id), p.name)
+            }
+        }
         if (compact) { text(); versions(); talk() }
         else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { versions() }

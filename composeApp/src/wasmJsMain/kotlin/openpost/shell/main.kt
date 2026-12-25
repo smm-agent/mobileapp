@@ -10,7 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import openpost.data.SessionStore
 
 /**
- * OpenPost in a browser tab. `?link=openpost://app/…` stands in for a tapped link; it is taken off the address
+ * OpenPost in a browser tab. `?link=openpost://app/…` or `?link=https://…` stands in for a tapped link; it is taken off the address
  * once read, so a reload comes back to where the person was rather than to the link.
  */
 @OptIn(ExperimentalComposeUiApi::class)

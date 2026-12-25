@@ -67,34 +67,38 @@ class AssistantAppTest {
 
     @Test
     fun `a page of a project opens in OpenPost, any other link in the browser`() {
+        val pid = "11111111-1111-4111-8111-111111111111"
+        val pubId = "22222222-2222-4222-8222-222222222222"
+        val vid = "33333333-3333-4333-8333-333333333333"
         runAppTest(app = AssistantApp(CannedTransports()), prepare = { it.provide(OpClient.Key, testClient("https://post.example/")) }) {
             ui.waitUntil(timeoutMillis = 5_000) { ui.onAllNodesWithTag("assistant:welcome").fetchSemanticsNodes().isNotEmpty() }
             val chat = instance as AssistantInstance
-            chat.open("/project/7/review")
-            chat.open("/project/7/publication/12/variant/30")
-            chat.open("https://post.example/project/7/tasks")
+            chat.open("/project/$pid/review")
+            chat.open("/project/$pid/publication/$pubId/variant/$vid")
+            chat.open("https://post.example/project/$pid/tasks")
             chat.open("/agents")
+            chat.open("/project/7/review")
             chat.open("https://github.com/acme/repo/pull/7")
             chat.open("javascript:alert(1)")
             // Protocol-relative: would leave the server while looking like a path of it.
-            chat.open("//evil.example/project/7/review")
+            chat.open("//evil.example/project/$pid/review")
             chat.open("tasks")
             // A link to another site never maps, even when its path looks like a project's.
-            chat.open("https://evil.example/project/7/review")
+            chat.open("https://evil.example/project/$pid/review")
             assertEquals(
                 listOf(
-                    "https://post.example/agents",
+                    "https://post.example/project/7/review",
                     "https://github.com/acme/repo/pull/7",
-                    "https://evil.example/project/7/review",
+                    "https://evil.example/project/$pid/review",
                 ),
                 runtime.navigation.urls,
             )
             assertEquals(
-                List(3) { OpApps.OpenPost },
+                List(4) { OpApps.OpenPost },
                 runtime.navigation.opened.map { it.first },
             )
             assertEquals(
-                listOf("c/c1/p/7/review", "c/c1/p/7/pub/12/30", "c/c1/p/7/tasks"),
+                listOf("c/c1/p/$pid/review", "c/c1/p/$pid/pub/$pubId/$vid", "c/c1/p/$pid/tasks?view=list", "agents?c=c1"),
                 runtime.navigation.opened.map { (_, config) -> OpConfigs.openPost.decode(config).getOrThrow().at },
             )
         }

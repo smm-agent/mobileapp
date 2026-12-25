@@ -34,6 +34,7 @@ import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.QrCode
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.Smartphone
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Tags
@@ -56,6 +57,7 @@ import op.LocalStore
 import op.Route
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Type
 import op.ui.kit.Chip
@@ -196,6 +198,7 @@ private fun Platforms(r: Route.Section) {
 private fun PlatformDialog(r: Route.Section, a: Account) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     Dialog({ app.go(r.copy(item = null)) }, a.name, Nets.of(a.socialNetwork).title + " · " + publisher(a.publishMode)) {
         a.postingDescription?.takeIf { it.isNotBlank() }?.let { Text(it, style = Type.bodyMedium) }
         Text(tr("Форматы: {0}", a.formats.joinToString(", ") { formatLabel(it) }), style = Type.caption, color = Kit.colors.mutedForeground)
@@ -207,6 +210,7 @@ private fun PlatformDialog(r: Route.Section, a: Account) {
                     .onSuccess { store.changed() }.onFailure { app.toasts.error(it) }
             }
         }, Modifier.mark("platform-active"))
+        Button(tr("Поделиться"), onClick = { share(shareLink(store, r.copy(item = a.id)), a.name) }, variant = ButtonVariant.Outline, size = ButtonSize.Sm, leadingIcon = Lucide.Share2, modifier = Modifier.mark("platform-share"))
     }
 }
 
@@ -301,6 +305,7 @@ private fun Themes(r: Route.Section) {
 private fun TopicDialog(r: Route.Section, t: Topic?) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     var name by remember(t?.id) { mutableStateOf(t?.name ?: "") }
     var prompt by remember(t?.id) { mutableStateOf(t?.prompt ?: "") }
     var result by remember(t?.id) { mutableStateOf(t?.expectedOutput ?: "") }
@@ -321,6 +326,7 @@ private fun TopicDialog(r: Route.Section, t: Topic?) {
         Input(prompt, { prompt = it }, Modifier.fillMaxWidth().mark("topic-prompt"), singleLine = false, minLines = 3)
         Label(tr("Ожидаемый результат"))
         Input(result, { result = it }, Modifier.fillMaxWidth().mark("topic-result"), singleLine = false, minLines = 2)
+        if (t != null) Button(tr("Поделиться"), onClick = { share(shareLink(store, r.copy(item = t.id)), t.name) }, variant = ButtonVariant.Outline, size = ButtonSize.Sm, leadingIcon = Lucide.Share2, modifier = Modifier.mark("topic-share"))
     }
 }
 
@@ -359,11 +365,13 @@ private fun Chunks(r: Route.Section) {
 private fun ChunkDialog(r: Route.Section, id: String) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val l = rememberLoad(r.conn, id) { store.client.chunk(r.conn, id) }
     val close = { app.go(r.copy(item = null)) }
     val c: Chunk = l.value ?: return
     var text by remember(c.id, c.currentVersion?.id) { mutableStateOf(c.currentVersion?.text ?: "") }
     Dialog(close, c.name, chunkKind(c.kind)) {
+        Button(tr("Поделиться"), onClick = { share(shareLink(store, r.copy(item = c.id)), c.name) }, variant = ButtonVariant.Outline, size = ButtonSize.Sm, leadingIcon = Lucide.Share2, modifier = Modifier.mark("chunk-share"))
         c.currentVersion?.usage?.takeIf { it.isNotBlank() }?.let { Text(it, style = Type.caption, color = Kit.colors.mutedForeground) }
         c.currentVersion?.media?.forEach { m -> if (m.isImage) RemoteImage(r.conn, m.url, Modifier.fillMaxWidth().size(160.dp), androidx.compose.ui.layout.ContentScale.Fit) else Text(m.name, style = Type.caption) }
         if (c.kind in setOf("prompt", "text", "link", "template")) {

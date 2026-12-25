@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.Check
 import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChevronLeft
-import com.composables.icons.lucide.Link
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Maximize
@@ -61,6 +60,7 @@ import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Puzzle
 import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.SkipBack
 import com.composables.icons.lucide.SkipForward
 import com.composables.icons.lucide.SquareDashed
@@ -84,6 +84,7 @@ import op.media.DarkSystemBars
 import op.media.FrameMark
 import op.media.VideoSurface
 import op.media.rememberFilePicker
+import op.media.rememberLinkSharer
 import op.theme.Type
 import op.ui.kit.Chip
 import op.ui.kit.Dialog
@@ -187,7 +188,7 @@ private fun Key(icon: ImageVector, label: String, key: String, modifier: Modifie
 
 @Composable
 private fun Header(e: VideoEditorInstance, s: EditorState) {
-    val clipboard = LocalClipboardManager.current
+    val share = rememberLinkSharer { s.toasts.show(tr("Ссылка скопирована")) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.size(44.dp).mark("editor:close").clickable { e.done(s.conn ?: s.config.conn) }, contentAlignment = Alignment.Center) { Icon(Lucide.X, tr("Закрыть"), tint = Color.White) }
         Text(s.variant?.publication?.name ?: "", Modifier.weight(1f), style = Type.bodyMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -197,9 +198,8 @@ private fun Header(e: VideoEditorInstance, s: EditorState) {
                 Icon(Lucide.ChevronDown, null, size = 14.dp, tint = Color.White)
             }
         }
-        Key(Lucide.Link, tr("Ссылка"), "link") {
-            clipboard.setText(AnnotatedString(s.link()))
-            s.toasts.show(tr("Ссылка скопирована"))
+        Key(Lucide.Share2, tr("Поделиться"), "link") {
+            share(s.link(), s.variant?.publication?.name)
         }
     }
 }

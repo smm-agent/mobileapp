@@ -8,10 +8,13 @@ import cx.m42.superizer.app.AppInstance
 import cx.m42.superizer.app.AppLayout
 import cx.m42.superizer.app.AppWidth
 import cx.m42.superizer.runtime.InstanceRuntime
+import openpost.contract.AppJump
 import openpost.contract.AssistantConfig
 import openpost.contract.OpApps
 import openpost.contract.OpConfigs
 import openpost.contract.OpenPostConfig
+import openpost.contract.WebLinks
+import openpost.contract.WebTarget
 import openpost.data.OpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -251,17 +254,30 @@ internal class AssistantInstance(
         _state.update { it.copy(error = null) }
     }
 
+    /** Canonical HTTPS link to the active conversation (or `/assistant`). */
+    fun shareUrl(): String? {
+        val address = host?.address()?.takeIf { it.isNotBlank() } ?: return null
+        return WebLinks.url(address, WebTarget.Assistant(address, _state.value.activeId))
+    }
+
     /**
      * A link of the assistant — one in its reply, or the `navigate` action of a tool. A page of a project of this
-     * server opens as the same screen of OpenPost (back returns here, as it was); any other link opens in the
-     * browser: an absolute one as it is, a path of the server on the address the person is signed in to. Anything
-     * else (`javascript:`, a bare word) is not a place and is dropped.
+     * server opens as the same screen of OpenPost (or its video / photo editor; back returns here, as it was);
+     * any other link opens in the browser: an absolute one as it is, a path of the server on the address the person
+     * is signed in to. Anything else (`javascript:`, a bare word) is not a place and is dropped.
      */
     fun open(href: String) {
         val address = host?.address().orEmpty()
-        val inApp = host?.let { appPathOf(href, it.conn, address) }
-        if (inApp != null) {
-            runtime.scope.launch { runtime.navigation.openApp(OpApps.OpenPost, OpConfigs.openPost(OpenPostConfig(at = inApp))) }
+        val jump = host?.let { appJumpOf(href, it.conn, address) }
+        if (jump != null) {
+            runtime.scope.launch {
+                when (jump) {
+                    is AppJump.OpenPost -> runtime.navigation.openApp(OpApps.OpenPost, OpConfigs.openPost(jump.config))
+                    is AppJump.VideoEditor -> runtime.navigation.openApp(OpApps.VideoEditor, OpConfigs.videoEditor(jump.config))
+                    is AppJump.PhotoEditor -> runtime.navigation.openApp(OpApps.PhotoEditor, OpConfigs.photoEditor(jump.config))
+                    is AppJump.Assistant -> jump.config.c?.let(::select)
+                }
+            }
             return
         }
         val url = when {

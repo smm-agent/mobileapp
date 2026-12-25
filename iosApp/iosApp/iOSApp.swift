@@ -115,20 +115,49 @@ final class FirebaseTopics: NSObject, FirebaseMessagingBridge {
     }
 }
 
+/// Suppresses duplicate Universal Link callbacks fired back-to-back on launch (short window),
+/// while allowing the user to tap the same link again later after navigating inside the app.
+private final class LinkDeduplicator {
+    private var lastUrl: String?
+    private var lastTime: CFAbsoluteTime = 0
+    private let windowSec: CFAbsoluteTime = 0.5
+
+    func accept(_ url: String) -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        if lastUrl == url && (now - lastTime) < windowSec {
+            return false
+        }
+        lastUrl = url
+        lastTime = now
+        return true
+    }
+}
+
 @main
 struct iOSApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+    private let linkDeduplicator = LinkDeduplicator()
 
     init() {
         // The video editor is drawn by UIKit on iOS (iosApp/VideoEditor); Android keeps the Compose one.
         NativeEditorRegistry.shared.screens = VideoEditorScreens()
     }
 
+    private func handleIncomingLink(_ url: URL) {
+        let raw = url.absoluteString
+        guard linkDeduplicator.accept(raw) else { return }
+        MainViewControllerKt.deliverLink(link: raw)
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
-                // openpost://app/… and the web's QR, openpost://connect?…
-                .onOpenURL { url in MainViewControllerKt.deliverLink(link: url.absoluteString) }
+                // openpost://app/…, openpost://connect?…, and https:// Universal Links
+                .onOpenURL { url in handleIncomingLink(url) }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    guard let url = activity.webpageURL else { return }
+                    handleIncomingLink(url)
+                }
         }
     }
 }

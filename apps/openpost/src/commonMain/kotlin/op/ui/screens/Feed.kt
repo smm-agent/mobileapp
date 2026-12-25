@@ -68,6 +68,7 @@ import com.composables.icons.lucide.RefreshCw
 import com.composables.icons.lucide.RotateCcw
 import com.composables.icons.lucide.Scissors
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import com.composables.icons.lucide.SlidersHorizontal
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Undo2
@@ -97,6 +98,7 @@ import op.isVideoLike
 import op.keepOrder
 import op.loadFeed
 import op.mark
+import op.media.rememberLinkSharer
 import op.rankFeed
 import op.rememberLoad
 import op.safeArea
@@ -530,6 +532,7 @@ internal fun MagicSheet(i: FeedItem, onRevise: () -> Unit, onDecline: () -> Unit
     val app = LocalApp.current
     val store = LocalStore.current
     val clipboard = LocalClipboardManager.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val uri = LocalUriHandler.current
     val v = i.v
     val net = Nets.of(v.network)
@@ -581,12 +584,18 @@ internal fun MagicSheet(i: FeedItem, onRevise: () -> Unit, onDecline: () -> Unit
             act("history", tr("Версии и история"), Lucide.History) { leave(pubRoute(i, "history")) }
             act("open", tr("Открыть публикацию"), Lucide.ChevronRight) { leave(pubRoute(i)) }
             if (store.assistant[i.conn] == true) act("assistant", tr("Спросить ассистента"), Lucide.Sparkles, tr("Ссылка на пост уже скопирована")) {
-                clipboard.setText(AnnotatedString(shareLink(pubRoute(i))))
+                clipboard.setText(AnnotatedString(shareLink(store, pubRoute(i))))
                 onDismiss()
                 app.openAssistant(i.conn)
             }
+            Line(tr("Поделиться"), Modifier.mark("magic:share"), leading = { Icon(Lucide.Share2, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = {
+                val url = shareLink(store, pubRoute(i))
+                onDismiss()
+                share(url, i.publication.name)
+            })
+            RowLine(inset = 48.dp)
             Line(tr("Скопировать ссылку"), Modifier.mark("magic:link"), leading = { Icon(Lucide.Link, null, size = 20.dp, tint = Op.colors.brandText) }, onClick = {
-                clipboard.setText(AnnotatedString(shareLink(pubRoute(i))))
+                clipboard.setText(AnnotatedString(shareLink(store, pubRoute(i))))
                 onDismiss()
                 app.toast(tr("Ссылка скопирована"))
             })

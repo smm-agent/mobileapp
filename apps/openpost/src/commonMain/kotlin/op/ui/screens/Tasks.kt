@@ -39,6 +39,7 @@ import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.MessageCircle
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.Share2
 import cx.m42.superizer.kit.Button
 import cx.m42.superizer.kit.ButtonSize
 import cx.m42.superizer.kit.ButtonVariant
@@ -57,6 +58,7 @@ import op.LocalStore
 import op.Route
 import op.i18n.tr
 import op.mark
+import op.media.rememberLinkSharer
 import op.rememberLoad
 import op.theme.Op
 import op.theme.Type
@@ -76,6 +78,7 @@ import op.ui.parts.Label
 import op.ui.parts.Line
 import op.ui.parts.NetBadge
 import op.ui.parts.Progress
+import op.ui.parts.RoundKey
 import op.ui.parts.Screen
 import op.ui.parts.Seg
 import op.ui.parts.TaskPill
@@ -123,11 +126,13 @@ private fun matches(t: Task, f: String?, hidden: Set<String>): Boolean = when (f
 fun TasksScreen(r: Route.Tasks) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val l = rememberLoad(r.conn, r.project) { store.client.tasks(r.conn, r.project, limit = 200) }
     Screen {
         val view = r.view ?: if (r.f != null) "list" else "pubs"
         val tasksView = view == "list" || view == "board"
         Top(if (tasksView) tr("Задания") else tr("Публикации"), if (tasksView) l.value?.let { tr("всего: {0}", it.total) } else null, back = false) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r), if (tasksView) tr("Задания") else tr("Публикации")) }
             Button(tr("Новое"), onClick = { app.go(Route.TaskNew(r.conn, r.project)) }, size = ButtonSize.Sm, leadingIcon = Lucide.Plus, modifier = Modifier.mark("new-task"))
         }
         Seg(
@@ -349,9 +354,12 @@ internal fun hostOf(url: String): String = url.substringAfter("://").substringBe
 fun TaskScreen(r: Route.Task) {
     val app = LocalApp.current
     val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val l = rememberLoad(r.conn, r.task) { store.client.task(r.conn, r.task) }
     Screen {
-        Top(l.value?.task?.title ?: tr("Задание"), l.value?.task?.let { taskType(it.type) })
+        Top(l.value?.task?.title ?: tr("Задание"), l.value?.task?.let { taskType(it.type) }) {
+            RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r), l.value?.task?.title) }
+        }
         Loads(l) { c ->
             val t = c.task
             val open = c.questions.filter { it.status == "open" }

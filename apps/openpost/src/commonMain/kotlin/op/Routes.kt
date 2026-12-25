@@ -1,6 +1,9 @@
 package op
 
+import kotlinx.datetime.LocalDate
+import op.ui.kit.Dates
 import openpost.contract.OpLinks
+import openpost.contract.WebLinks
 
 /**
  * The only place an address is written. The path is the URL hash and, later, the app's deep link: every screen
@@ -65,10 +68,28 @@ sealed interface Route {
     data class Home(override val conn: String, override val project: String) : InProject
     /** The queue. [f]: null | post | video | story; [revise] — the variant whose «На доработку» is open. */
     data class Review(override val conn: String, override val project: String, val f: String? = null, val revise: String? = null) : InProject
-    /** A publication on one platform. [view]: null | preview | history | time | revise | add | edit. */
-    data class Pub(override val conn: String, override val project: String, val pub: String, val net: String? = null, val view: String? = null, val v: Int? = null) : InProject
+    /** A publication on one platform. [view]: null | preview | history | time | revise | add | edit. [revId]: UUID from a web URL. */
+    data class Pub(
+        override val conn: String,
+        override val project: String,
+        val pub: String,
+        val net: String? = null,
+        val view: String? = null,
+        val v: Int? = null,
+        val revId: String? = null,
+    ) : InProject
+    /** Resolves `/project/:pid/published/variant/:vid` to [Pub] inside the app with a loading indicator. */
+    data class PublishedVariant(override val conn: String, override val project: String, val variantId: String) : InProject
     /** Marks on a variant's picture. */
-    data class Marks(override val conn: String, override val project: String, val pub: String, val net: String, val mark: String? = null, val view: String? = null) : InProject
+    data class Marks(
+        override val conn: String,
+        override val project: String,
+        val pub: String,
+        val net: String,
+        val mark: String? = null,
+        val view: String? = null,
+        val media: String? = null,
+    ) : InProject
     data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null) : InProject
     /** [run] — the «Сгенерировать сейчас» dialog of [plan] is open. */
     data class Plans(override val conn: String, override val project: String, val plan: String? = null, val run: Boolean = false) : InProject
@@ -92,6 +113,12 @@ sealed interface Route {
     /** A directory or the settings: platforms | audiences | post-types | themes | chunks | agents | settings | profile. */
     data class Section(override val conn: String, override val project: String, val name: String, val item: String? = null) : InProject
 
+    /** A server-wide section (`/agents`, `/profile`) that resolves its first project once loaded. */
+    data class ServerSection(val conn: String, val name: String) : Route
+
+    /** Shown when none of the accounts on [server] can open the linked project. */
+    data class NoAccess(val server: String, val url: String) : Route
+
     /**
      * The editor of edits on a variant's video: the publication, the platform and the version are in the path,
      * the moment, the chosen edit and the open panel in the query — a forwarded link opens the same view.
@@ -103,9 +130,10 @@ sealed interface Route {
         val pub: String,
         val net: String,
         val version: Int? = null,
-        val t: Int? = null,
+        val t: Double? = null,
         val note: String? = null,
         val view: String? = null,
+        val revId: String? = null,
     ) : InProject
 }
 
@@ -119,6 +147,8 @@ fun Route.path(): String = when (this) {
     Route.NotifySettings -> "notifications/settings"
     is Route.Connections -> "connections" + query("item" to item)
     is Route.Connect -> "connect/$step" + query("server" to server?.let { OpLinks.encode(it) }, "code" to code, "name" to name?.let { OpLinks.encode(it) })
+    is Route.ServerSection -> name + query("c" to conn.takeIf { it.isNotBlank() })
+    is Route.NoAccess -> "no-access" + query("server" to OpLinks.encode(server), "url" to OpLinks.encode(url))
     is Route.Feed -> (if (conn != null && project != null) "c/$conn/p/$project/feed" else "feed") +
         query("st" to st, "fmt" to fmt, "net" to net, "item" to item, "sheet" to sheet)
     is Route.Stories -> (if (conn != null && project != null) "c/$conn/p/$project/stories/variant/$variant" else "stories/c/$vconn/variant/$variant") +
@@ -126,8 +156,9 @@ fun Route.path(): String = when (this) {
     is Route.InProject -> "c/$conn/p/$project/" + when (this) {
         is Route.Home -> "home"
         is Route.Review -> "review" + query("f" to f, "revise" to revise)
-        is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v)
-        is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view)
+        is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v, "revId" to revId)
+        is Route.PublishedVariant -> "published/variant/$variantId"
+        is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view, "media" to media)
         is Route.Media -> "media" + query("f" to f, "item" to item)
         is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "") + query("run" to if (run) 1 else null)
         is Route.Tasks -> "tasks" + query("f" to f, "view" to view, "pf" to pf, "month" to month, "day" to day)
@@ -135,14 +166,34 @@ fun Route.path(): String = when (this) {
         is Route.TaskNew -> "tasks/new"
         is Route.More -> "more"
         is Route.Section -> "s/$name" + (item?.let { "/$it" } ?: "")
-        is Route.Edits -> "pub/$pub/$net/" + (version?.let { "v$it/" } ?: "") + "edits" + query("t" to t, "note" to note, "view" to view)
+        is Route.Edits -> "pub/$pub/$net/" + (version?.let { "v$it/" } ?: "") + "edits" + query("t" to t?.let(WebLinks::formatTimeParam), "note" to note, "view" to view, "revId" to revId)
     }
+}
+
+/** Converts `YYYY-MM-DD` to `(monthOffset, dayOffset)` relative to [today]. */
+internal fun calendarOffsets(isoDate: String, today: LocalDate = Dates.today()): Pair<Int, Int>? {
+    val date = runCatching { LocalDate.parse(isoDate) }.getOrNull() ?: return null
+    val monthOffset = (date.year - today.year) * 12 + (date.month.ordinal - today.month.ordinal)
+    val dayOffset = (date.toEpochDays() - today.toEpochDays()).toInt()
+    return monthOffset to dayOffset
+}
+
+/** Converts `(monthOffset, dayOffset)` back to `YYYY-MM-DD` relative to [today], or null if neither is set. */
+internal fun calendarDateFromOffsets(monthOffset: Int?, dayOffset: Int?, today: LocalDate = Dates.today()): String? {
+    if (dayOffset != null) return LocalDate.fromEpochDays(today.toEpochDays() + dayOffset).toString()
+    if (monthOffset != null) {
+        val totalMonths = today.year * 12 + today.month.ordinal + monthOffset
+        val year = totalMonths.floorDiv(12)
+        val month = totalMonths.mod(12) + 1
+        return "${year.toString().padStart(4, '0')}-${month.toString().padStart(2, '0')}-01"
+    }
+    return null
 }
 
 /** An unknown path opens the first project's home, never a blank screen. */
 fun parseRoute(path: String, fallback: Route): Route {
     val p = path.substringBefore('?').trim('/').split('/').filter { it.isNotEmpty() }
-    val q = path.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    val q = path.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to percentDecode(it[1]) } }.toMap()
     if (p.getOrNull(0) == "c" && p.getOrNull(2) == "p" && p.size >= 4) {
         val c = p[1]
         val pr = p[3]
@@ -153,20 +204,36 @@ fun parseRoute(path: String, fallback: Route): Route {
             "review" -> Route.Review(c, pr, q["f"], q["revise"])
             "pub" -> when {
                 a == null -> Route.Review(c, pr)
-                p.lastOrNull() == "edits" && p.size >= 8 -> Route.Edits(c, pr, a, p[6], p.getOrNull(7)?.removePrefix("v")?.toIntOrNull(), q["t"]?.toIntOrNull(), q["note"], q["view"])
-                p.lastOrNull() == "marks" && p.size >= 8 -> Route.Marks(c, pr, a, p[6], q["mark"], q["view"])
-                else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull())
+                p.lastOrNull() == "edits" && p.size >= 8 -> Route.Edits(
+                    c, pr, a, p[6],
+                    p.getOrNull(7)?.removePrefix("v")?.toIntOrNull(),
+                    q["t"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 },
+                    q["note"], q["view"], q["revId"]?.takeIf { it.isNotBlank() },
+                )
+                p.lastOrNull() == "marks" && p.size >= 8 -> Route.Marks(c, pr, a, p[6], q["mark"], q["view"], q["media"]?.takeIf { it.isNotBlank() })
+                else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull(), q["revId"]?.takeIf { it.isNotBlank() })
             }
+            "published" -> if (a == "variant" && p.size >= 7) Route.PublishedVariant(c, pr, p[6]) else Route.Tasks(c, pr, pf = "out")
             // «Контент» joined «Публикации»: its old links (and notifications) land on the calendar or a filter there.
             "content" -> when (a) {
                 "board" -> Route.Tasks(c, pr, pf = if (q["f"] == "failed") "help" else null)
                 "published" -> Route.Tasks(c, pr, pf = "out")
-                else -> Route.Tasks(c, pr, view = "calendar", day = q["day"]?.toIntOrNull())
+                else -> {
+                    val offsets = q["date"]?.let(::calendarOffsets)
+                    Route.Tasks(c, pr, view = "calendar", month = offsets?.first, day = offsets?.second ?: q["day"]?.toIntOrNull())
+                }
             }
             "media" -> Route.Media(c, pr, q["f"], q["item"])
             "plans" -> Route.Plans(c, pr, a, q["run"] == "1")
             "tasks" -> when (a) {
-                null -> Route.Tasks(c, pr, q["f"], q["view"], q["pf"], q["month"]?.toIntOrNull(), q["day"]?.toIntOrNull())
+                null -> {
+                    val offsets = q["date"]?.let(::calendarOffsets)
+                    Route.Tasks(
+                        c, pr, q["f"], q["view"], q["pf"],
+                        offsets?.first ?: q["month"]?.toIntOrNull(),
+                        offsets?.second ?: q["day"]?.toIntOrNull(),
+                    )
+                }
                 "new" -> Route.TaskNew(c, pr)
                 else -> Route.Task(c, pr, a)
             }
@@ -182,7 +249,10 @@ fun parseRoute(path: String, fallback: Route): Route {
         "stories" -> if (p.getOrNull(1) == "c" && p.size >= 5) Route.Stories(null, null, p[2], p[4], q["sheet"], q["src"], q["st"], q["fmt"], q["net"]) else Route.Feed()
         "notifications" -> if (p.getOrNull(1) == "settings") Route.NotifySettings else Route.Notifications(q["f"], q["kind"])
         "connections" -> Route.Connections(q["item"])
-        "connect" -> Route.Connect(p.getOrNull(1) ?: "scan", q["server"]?.let(::percentDecode), q["code"], q["name"]?.let(::percentDecode))
+        "connect" -> Route.Connect(p.getOrNull(1) ?: "scan", q["server"], q["code"], q["name"])
+        "agents" -> Route.ServerSection(q["c"].orEmpty(), "agents")
+        "profile" -> Route.ServerSection(q["c"].orEmpty(), "profile")
+        "no-access" -> Route.NoAccess(q["server"].orEmpty(), q["url"].orEmpty())
         else -> fallback
     }
 }
@@ -218,7 +288,8 @@ val Route.focused: Boolean get() = this is Route.Edits || this is Route.Feed || 
  */
 val Route.detail: Boolean
     get() = when (this) {
-        is Route.Pub, is Route.Marks, is Route.Task, is Route.TaskNew, is Route.Section, is Route.Media, is Route.Plans,
+        is Route.Pub, is Route.PublishedVariant, is Route.Marks, is Route.Task, is Route.TaskNew, is Route.Section,
+        is Route.ServerSection, is Route.NoAccess, is Route.Media, is Route.Plans,
         is Route.Notifications, Route.NotifySettings, is Route.Connections, is Route.Connect -> true
         else -> false
     }
@@ -226,10 +297,12 @@ val Route.detail: Boolean
 /** Where «back» leads when the screen was opened from a link and there is nothing to return to. */
 fun Route.parent(conn: String, project: String): Route = when (this) {
     is Route.Pub -> Route.Review(this.conn, this.project)
+    is Route.PublishedVariant -> Route.Tasks(this.conn, this.project, pf = "out")
     is Route.Marks -> Route.Pub(this.conn, this.project, pub, net)
     is Route.Edits -> Route.Pub(this.conn, this.project, pub, net)
     is Route.Task, is Route.TaskNew -> Route.Tasks((this as Route.InProject).conn, this.project)
     is Route.Section, is Route.Media, is Route.Plans -> Route.More((this as Route.InProject).conn, this.project)
+    is Route.ServerSection, is Route.NoAccess -> Route.Projects()
     Route.NotifySettings -> Route.Notifications()
     is Route.Connect -> Route.Connections()
     // The feed and the stories come back to the home they were opened from: a project's, or the summary of all.
@@ -257,6 +330,13 @@ fun noticeWho(at: String?): Pair<String, String>? {
     val server = q["server"]?.takeIf { it.isNotBlank() } ?: return null
     val user = q["user"]?.takeIf { it.isNotBlank() } ?: return null
     return server to user
+}
+
+/** The `server` query parameter from an unresolved route (`c/~/p/...?server=...`), or null. */
+fun unresolvedServer(at: String?): String? {
+    if (at == null || !at.startsWith("c/${OpLinks.UNRESOLVED}/")) return null
+    val q = at.substringAfter('?', "").split('&').mapNotNull { kv -> kv.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to percentDecode(it[1]) } }.toMap()
+    return q["server"]?.takeIf { it.isNotBlank() }
 }
 
 /** The reverse of [OpLinks.encode]. */
