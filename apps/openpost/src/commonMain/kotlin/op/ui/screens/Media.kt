@@ -58,6 +58,7 @@ import op.ui.kit.EmptyState
 import op.ui.kit.Grid
 import op.ui.kit.RemoteImage
 import op.ui.kit.byWindow
+import op.ui.kit.tap
 import op.ui.kit.whenText
 import op.ui.parts.ChipRow
 import op.ui.parts.Screen
@@ -77,6 +78,10 @@ private fun duration(m: Media): String? = m.av?.durationSec?.let { "${it.toInt()
 /** 18 — the library: a grid of pictures and videos, a filter by kind, upload; a file opens by its own link. */
 @Composable
 fun MediaScreen(r: Route.Media) {
+    if (r.view == "picture" && r.item != null) {
+        MediaPicture(r, r.item)
+        return
+    }
     val app = LocalApp.current
     val store = LocalStore.current
     val l = rememberLoad(r.conn, r.project, r.f) { store.client.media(r.conn, r.project, r.f) }
@@ -129,6 +134,28 @@ fun MediaScreen(r: Route.Media) {
     (listed ?: fetched?.takeIf { it.id == r.item })?.let { m -> MediaView(r, m) }
 }
 
+/** The open file's picture on the whole screen. */
+@Composable
+private fun MediaPicture(r: Route.Media, id: String) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
+    val l = rememberLoad(r.conn, id) { store.client.mediaItem(r.conn, id) }
+    val m = l.value
+    if (m == null) {
+        Screen { Top(tr("Медиа"), back = true); Loads(l) {} }
+        return
+    }
+    // A video has its own player in the file's card.
+    LaunchedEffect(m.isImage) { if (!m.isImage) app.replace(r.copy(view = null)) }
+    PictureViewer(
+        r.conn, listOf(m).filter { it.isImage }, m.id,
+        onPage = {},
+        onClose = { app.back() },
+        onShare = { share(shareLink(store, r.copy(view = null)), it.name) },
+    )
+}
+
 @Composable
 private fun MediaView(r: Route.Media, m: Media) {
     val app = LocalApp.current
@@ -143,7 +170,7 @@ private fun MediaView(r: Route.Media, m: Media) {
             LaunchedEffect(m.id) { store.client.mediaUrl(r.conn, m.id).onSuccess { url = it }.onFailure { app.toasts.error(it) } }
             VideoSurface(url, player, Modifier.fillMaxWidth().height(320.dp).mark("media-video"))
             Button(if (playing) tr("Пауза") else tr("Пуск"), onClick = { player.toggle() }, variant = ButtonVariant.Outline, leadingIcon = if (playing) Lucide.Pause else Lucide.Play, modifier = Modifier.mark("media-play"))
-        } else RemoteImage(r.conn, m.url, Modifier.fillMaxWidth().height(320.dp), ContentScale.Fit)
+        } else RemoteImage(r.conn, m.url, Modifier.fillMaxWidth().height(320.dp).mark("media-picture").tap(hover = false) { app.go(r.copy(item = m.id, view = "picture")) }, ContentScale.Fit)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(tr("Поделиться"), onClick = { share(shareLink(store, r.copy(item = m.id)), m.name) }, variant = ButtonVariant.Outline, size = ButtonSize.Sm, leadingIcon = Lucide.Share2, modifier = Modifier.mark("media-share"))
             Button(tr("Удалить"), onClick = { confirm = true }, variant = ButtonVariant.Destructive, size = ButtonSize.Sm, modifier = Modifier.mark("media-delete"))

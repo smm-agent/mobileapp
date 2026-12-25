@@ -77,7 +77,7 @@ private fun Actions(vararg icons: androidx.compose.ui.graphics.vector.ImageVecto
 
 /** Threads: чёрный и белый, аватар слева, имя и текст в колонке, значки действий. */
 @Composable
-internal fun ThreadsPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier) {
+internal fun ThreadsPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier, open: Modifier) {
     val shape = RoundedCornerShape(16.dp)
     val name = v.account?.name ?: project
     Row(modifier.clip(shape).background(Color.White).border(1.dp, Line, shape).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -88,7 +88,7 @@ internal fun ThreadsPreview(conn: String, v: Variant, project: String, when_: St
                 Text(when_, style = Type.caption, color = Muted)
             }
             PostText(v, style = Type.bodyMedium, color = Ink, link = Color(0xFF0A66C2))
-            Media(conn, v, 4f / 5f, RoundedCornerShape(12.dp))
+            Media(conn, v, 4f / 5f, RoundedCornerShape(12.dp), open)
             Actions(Lucide.Heart, Lucide.MessageCircle, Lucide.Share2, Lucide.Send)
             Text(tr("до 500 знаков, ссылка — отдельной строкой"), style = Type.caption, color = Muted)
         }
@@ -97,7 +97,7 @@ internal fun ThreadsPreview(conn: String, v: Variant, project: String, when_: St
 
 /** Bluesky: белая карточка, имя, @адрес, текст, вложение с тонкой рамкой, четыре действия. */
 @Composable
-internal fun BlueskyPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier) {
+internal fun BlueskyPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier, open: Modifier) {
     val shape = RoundedCornerShape(12.dp)
     val name = v.account?.name ?: project
     Column(modifier.clip(shape).background(Color.White).border(1.dp, Line, shape).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -109,14 +109,14 @@ internal fun BlueskyPreview(conn: String, v: Variant, project: String, when_: St
             }
         }
         PostText(v, style = Type.bodyMedium, color = Ink, link = Color(0xFF1185FE))
-        Media(conn, v, 16f / 9f, RoundedCornerShape(10.dp))
+        Media(conn, v, 16f / 9f, RoundedCornerShape(10.dp), open)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) { listOf(Lucide.MessageCircle, Lucide.Share2, Lucide.Heart).forEach { Icon(it, null, size = 18.dp, tint = Muted) } }
     }
 }
 
 /** Instagram: шапка с именем, квадрат, действия, подпись, свёрнутая на 125 знаках. */
 @Composable
-internal fun InstagramPreview(conn: String, v: Variant, project: String, modifier: Modifier) {
+internal fun InstagramPreview(conn: String, v: Variant, project: String, modifier: Modifier, open: Modifier) {
     val shape = RoundedCornerShape(12.dp)
     val name = (v.account?.name ?: project).substringBefore(" (")
     val text = plainText(v.content)
@@ -125,7 +125,7 @@ internal fun InstagramPreview(conn: String, v: Variant, project: String, modifie
             NetBadge("instagram", 30.dp)
             Text(name, style = Type.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Media(conn, v, 1f, RoundedCornerShape(0.dp))
+        Media(conn, v, 1f, RoundedCornerShape(0.dp), open)
         Row(Modifier.padding(horizontal = 12.dp)) { Actions(Lucide.Heart, Lucide.MessageCircle, Lucide.Send) }
         BasicText(
             androidx.compose.ui.text.buildAnnotatedString {
@@ -139,7 +139,7 @@ internal fun InstagramPreview(conn: String, v: Variant, project: String, modifie
 
 /** Facebook: шапка, текст, картинка, строка «Нравится · Коммент. · Поделиться». */
 @Composable
-internal fun FacebookPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier) {
+internal fun FacebookPreview(conn: String, v: Variant, project: String, when_: String, modifier: Modifier, open: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     val name = (v.account?.name ?: project).substringBefore(" (")
     Column(modifier.clip(shape).background(Color.White).border(1.dp, Line, shape)) {
@@ -151,7 +151,7 @@ internal fun FacebookPreview(conn: String, v: Variant, project: String, when_: S
             }
         }
         PostText(v, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), Type.bodyMedium, Ink, Color(0xFF1877F2))
-        Media(conn, v, 1.91f, RoundedCornerShape(0.dp), Modifier.padding(top = 8.dp))
+        Media(conn, v, 1.91f, RoundedCornerShape(0.dp), Modifier.padding(top = 8.dp).then(open))
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             listOf(tr("Нравится"), tr("Коммент."), tr("Поделиться")).forEach { Text(it, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = Muted, maxLines = 1) }
         }
@@ -182,14 +182,14 @@ internal fun HackerNewsPreview(v: Variant, project: String, modifier: Modifier) 
 
 /** dev.to и статья вообще: обложка 1000×420, заголовок, теги из #хэштегов, абзацы. */
 @Composable
-internal fun ArticlePreview(conn: String, v: Variant, project: String, net: NetInfo, modifier: Modifier) {
+internal fun ArticlePreview(conn: String, v: Variant, project: String, net: NetInfo, modifier: Modifier, open: Modifier) {
     val shape = RoundedCornerShape(10.dp)
     val body = plainText(v.content)
     val title = v.currentRevision?.title?.takeIf { it.isNotBlank() } ?: body.lineSequence().firstOrNull().orEmpty()
     val tags = Regex("#([\\p{L}\\p{N}_]+)").findAll(body).map { it.groupValues[1].lowercase() }.distinct().take(4).toList()
     val text = body.replace(Regex("#[\\p{L}\\p{N}_]+"), "").lines().drop(if (v.currentRevision?.title.isNullOrBlank()) 1 else 0).joinToString("\n").trim()
     Column(modifier.clip(shape).background(Color.White).border(1.dp, Line, shape)) {
-        Media(conn, v, 1000f / 420f, RoundedCornerShape(0.dp))
+        Media(conn, v, 1000f / 420f, RoundedCornerShape(0.dp), open)
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 NetBadge(net, 28.dp)

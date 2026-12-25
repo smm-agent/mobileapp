@@ -68,7 +68,10 @@ sealed interface Route {
     data class Home(override val conn: String, override val project: String) : InProject
     /** The queue. [f]: null | post | video | story; [revise] — the variant whose «На доработку» is open. */
     data class Review(override val conn: String, override val project: String, val f: String? = null, val revise: String? = null) : InProject
-    /** A publication on one platform. [view]: null | preview | history | time | revise | add | edit. [revId]: UUID from a web URL. */
+    /**
+     * A publication on one platform. [view]: null | preview | history | time | revise | add | edit | picture.
+     * [revId]: UUID from a web URL. [media]: the picture on the whole screen when [view] is «picture».
+     */
     data class Pub(
         override val conn: String,
         override val project: String,
@@ -77,6 +80,7 @@ sealed interface Route {
         val view: String? = null,
         val v: Int? = null,
         val revId: String? = null,
+        val media: String? = null,
     ) : InProject
     /** Resolves `/project/:pid/published/variant/:vid` to [Pub] inside the app with a loading indicator. */
     data class PublishedVariant(override val conn: String, override val project: String, val variantId: String) : InProject
@@ -90,7 +94,8 @@ sealed interface Route {
         val view: String? = null,
         val media: String? = null,
     ) : InProject
-    data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null) : InProject
+    /** The library; [item] — the file that is open, [view] «picture» — that file on the whole screen. */
+    data class Media(override val conn: String, override val project: String, val f: String? = null, val item: String? = null, val view: String? = null) : InProject
     /** [run] — the «Сгенерировать сейчас» dialog of [plan] is open. */
     data class Plans(override val conn: String, override val project: String, val plan: String? = null, val run: Boolean = false) : InProject
     /**
@@ -156,10 +161,10 @@ fun Route.path(): String = when (this) {
     is Route.InProject -> "c/$conn/p/$project/" + when (this) {
         is Route.Home -> "home"
         is Route.Review -> "review" + query("f" to f, "revise" to revise)
-        is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v, "revId" to revId)
+        is Route.Pub -> "pub/$pub" + (net?.let { "/$it" } ?: "") + query("view" to view, "v" to v, "revId" to revId, "media" to media)
         is Route.PublishedVariant -> "published/variant/$variantId"
         is Route.Marks -> "pub/$pub/$net/marks" + query("mark" to mark, "view" to view, "media" to media)
-        is Route.Media -> "media" + query("f" to f, "item" to item)
+        is Route.Media -> "media" + query("f" to f, "item" to item, "view" to view)
         is Route.Plans -> "plans" + (plan?.let { "/$it" } ?: "") + query("run" to if (run) 1 else null)
         is Route.Tasks -> "tasks" + query("f" to f, "view" to view, "pf" to pf, "month" to month, "day" to day)
         is Route.Task -> "tasks/$task"
@@ -211,7 +216,7 @@ fun parseRoute(path: String, fallback: Route): Route {
                     q["note"], q["view"], q["revId"]?.takeIf { it.isNotBlank() },
                 )
                 p.lastOrNull() == "marks" && p.size >= 8 -> Route.Marks(c, pr, a, p[6], q["mark"], q["view"], q["media"]?.takeIf { it.isNotBlank() })
-                else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull(), q["revId"]?.takeIf { it.isNotBlank() })
+                else -> Route.Pub(c, pr, a, p.getOrNull(6), q["view"], q["v"]?.toIntOrNull(), q["revId"]?.takeIf { it.isNotBlank() }, q["media"]?.takeIf { it.isNotBlank() })
             }
             "published" -> if (a == "variant" && p.size >= 7) Route.PublishedVariant(c, pr, p[6]) else Route.Tasks(c, pr, pf = "out")
             // «Контент» joined «Публикации»: its old links (and notifications) land on the calendar or a filter there.
@@ -223,7 +228,7 @@ fun parseRoute(path: String, fallback: Route): Route {
                     Route.Tasks(c, pr, view = "calendar", month = offsets?.first, day = offsets?.second ?: q["day"]?.toIntOrNull())
                 }
             }
-            "media" -> Route.Media(c, pr, q["f"], q["item"])
+            "media" -> Route.Media(c, pr, q["f"], q["item"], q["view"])
             "plans" -> Route.Plans(c, pr, a, q["run"] == "1")
             "tasks" -> when (a) {
                 null -> {
@@ -280,7 +285,10 @@ fun Tab.route(conn: String, project: String): Route = when (this) {
 }
 
 /** Screens that take the whole window and draw no navigation of the app around themselves. */
-val Route.focused: Boolean get() = this is Route.Edits || this is Route.Feed || this is Route.Stories || (this is Route.Connect && step == "scan")
+val Route.focused: Boolean get() = this is Route.Edits || this is Route.Feed || this is Route.Stories || (this is Route.Connect && step == "scan") || wholePicture
+
+/** A picture on the whole screen: a publication's or a file of the library. */
+val Route.wholePicture: Boolean get() = (this is Route.Pub && view == "picture") || (this is Route.Media && view == "picture")
 
 /**
  * A record opened from a list. On a phone it replaces the tab bar with its own actions and gets a way back in
@@ -296,12 +304,13 @@ val Route.detail: Boolean
 
 /** Where «back» leads when the screen was opened from a link and there is nothing to return to. */
 fun Route.parent(conn: String, project: String): Route = when (this) {
-    is Route.Pub -> Route.Review(this.conn, this.project)
+    is Route.Pub -> if (view == "picture") copy(view = null, media = null) else Route.Review(this.conn, this.project)
     is Route.PublishedVariant -> Route.Tasks(this.conn, this.project, pf = "out")
     is Route.Marks -> Route.Pub(this.conn, this.project, pub, net)
     is Route.Edits -> Route.Pub(this.conn, this.project, pub, net)
     is Route.Task, is Route.TaskNew -> Route.Tasks((this as Route.InProject).conn, this.project)
-    is Route.Section, is Route.Media, is Route.Plans -> Route.More((this as Route.InProject).conn, this.project)
+    is Route.Media -> if (view == "picture") copy(view = null) else Route.More(this.conn, this.project)
+    is Route.Section, is Route.Plans -> Route.More((this as Route.InProject).conn, this.project)
     is Route.ServerSection, is Route.NoAccess -> Route.Projects()
     Route.NotifySettings -> Route.Notifications()
     is Route.Connect -> Route.Connections()
@@ -316,7 +325,9 @@ fun Route.parent(conn: String, project: String): Route = when (this) {
 val Route.screen: String
     get() = when (this) {
         is Route.Edits -> "edits/$pub/$net"
-        is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks" || view == "overview") "/$view" else ""
+        is Route.Pub -> "pub/$pub" + if (view == "preview" || view == "history" || view == "tasks" || view == "overview" || view == "picture") "/$view" else ""
+        // Leafing through the pictures of a post stays one screen; a library file on the whole screen is its own.
+        is Route.Media -> path().substringBefore('?') + if (view == "picture") "/picture" else ""
         is Route.Tasks -> "tasks"
         // One screen whatever story is on it: leafing through them does not fill the trail of «back».
         is Route.Stories -> "stories"

@@ -124,6 +124,8 @@ import op.ui.kit.whenText
 import op.ui.parts.statusColor
 import openpost.contract.OpLinks
 import openpost.data.Publication
+import openpost.data.videoNotes
+import openpost.data.Media
 import openpost.data.Revision
 import openpost.data.Variant
 import openpost.data.comment
@@ -177,12 +179,36 @@ fun PubScreen(r: Route.Pub) {
         return
     }
     when (r.view) {
+        "picture" -> PubPicture(r, p, v)
         "preview" -> PreviewAll(r, p)
         "history" -> HistoryView(r, p, v)
         "tasks" -> VariantTasksView(r, p, v)
         "overview" -> PubOverview(r, p)
         else -> PubMain(r, p, v)
     }
+}
+
+/** The pictures of the variant on the whole screen; its edits and their editor while the post can still be changed. */
+@Composable
+private fun PubPicture(r: Route.Pub, p: Publication, v: Variant) {
+    val app = LocalApp.current
+    val store = LocalStore.current
+    val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
+    val pictures = v.media.filter { it.isImage }
+    // The same statuses the marks' editor lets a person write in.
+    val editable = v.status in setOf("draft", "pending_review", "changes_requested", "approved")
+    val notes = rememberLoad(r.conn, v.id, editable) { if (editable) store.client.videoNotes(r.conn, v.id) else Result.success(emptyList()) }.value
+    // A link to a picture that is no longer there leads to the post.
+    LaunchedEffect(pictures.isEmpty()) { if (pictures.isEmpty()) app.replace(r.copy(view = null, media = null)) }
+    fun marks(m: Media) = Route.Marks(r.conn, r.project, p.id, v.id, media = m.id)
+    PictureViewer(
+        r.conn, pictures, r.media,
+        onPage = { app.replace(r.copy(net = v.id, media = it.id)) },
+        onClose = { app.back() },
+        onShare = { share(shareLink(store, if (editable) marks(it) else r.copy(view = null, media = null)), p.name) },
+        notes = if (editable) notes.orEmpty() else null,
+        onEditor = { app.go(marks(it)) },
+    )
 }
 
 @Composable
@@ -213,6 +239,7 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
         ) { _, d -> dx += d }
     }
     val openEditor = if (v.video != null) ({ app.go(Route.Edits(r.conn, r.project, p.id, v.id, v.currentRevisionNumber)) }) else null
+    val openPicture: (Media) -> Unit = { app.go(r.copy(net = v.id, view = "picture", media = it.id)) }
     Screen(bottom = { Decision(r, p, v, { app.go(r.copy(net = v.id, view = "revise")) }, { app.go(r.copy(net = v.id, view = "decline")) }) }, modifier = swipe) {
         Top(p.name, listOfNotNull(p.topic?.name, whenText(v.effectiveScheduledAt ?: p.scheduledAt)).joinToString(" · ")) {
             RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r.copy(net = v.id, view = null)), p.name) }
@@ -259,11 +286,11 @@ private fun PubMain(r: Route.Pub, p: Publication, v: Variant) {
             app.go(Route.Section(r.conn, r.project, "platforms", v.accountId))
         }
         if (phone) {
-            if (v.tall()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { NetPreview(r.conn, p, v, Modifier.width(210.dp), openEditor) }
-            else NetPreview(r.conn, p, v, Modifier.fillMaxWidth(), openEditor)
+            if (v.tall()) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { NetPreview(r.conn, p, v, Modifier.width(210.dp), openEditor, openPicture) }
+            else NetPreview(r.conn, p, v, Modifier.fillMaxWidth(), openEditor, openPicture)
             Side(r, p, v)
         } else Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { NetPreview(r.conn, p, v, Modifier.width(if (v.tall()) 300.dp else 460.dp), openEditor) }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) { NetPreview(r.conn, p, v, Modifier.width(if (v.tall()) 300.dp else 460.dp), openEditor, openPicture) }
             Column(Modifier.width(400.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) { Side(r, p, v) }
         }
     }
@@ -534,14 +561,21 @@ internal fun PostText(v: Variant, modifier: Modifier = Modifier, style: TextStyl
 
 /** A variant drawn the way its platform shows it: a channel's message, a wall post, an article card, a vertical video. */
 @Composable
-fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Modifier, onPlay: (() -> Unit)? = null) {
+fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Modifier, onPlay: (() -> Unit)? = null, onPicture: ((Media) -> Unit)? = null) {
     val shape = RoundedCornerShape(16.dp)
     val net = Nets.of(v.network)
     val project = LocalStore.current.project(conn, p.projectId)?.name ?: ""
     val pic = v.picture()
     val poster = v.video?.previewUrl ?: pic?.url
+    // What a tap on the picture does: a video plays, a picture opens on the whole screen. Where neither is offered
+    // (the feed, the stories) the tap is the surrounding card's.
+    val open: Modifier = when {
+        v.video != null && onPlay != null -> Modifier.mark("play").tap(hover = false, onClick = onPlay)
+        v.video == null && pic != null && onPicture != null -> Modifier.mark("picture").tap(hover = false) { onPicture(pic) }
+        else -> Modifier
+    }
     when {
-        v.tall() -> Box(modifier.aspectRatio(9f / 16f).clip(shape).background(Color(0xFF101114)).then(if (onPlay != null) Modifier.mark("play").tap(shape, hover = false, onClick = onPlay) else Modifier)) {
+        v.tall() -> Box(modifier.aspectRatio(9f / 16f).clip(shape).background(Color(0xFF101114)).then(open)) {
             if (poster != null) RemoteImage(conn, poster, Modifier.fillMaxSize())
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent, Color.Black.copy(alpha = 0.7f)))))
             if (v.format == "story") Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -558,16 +592,16 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                 if (d != null) Text("${d.toInt() / 60}:${(d.toInt() % 60).toString().padStart(2, '0')} · " + formatLabel(v.format), style = Type.caption, color = Color.White.copy(alpha = 0.8f))
             }
         }
-        v.format == "article" -> ArticlePreview(conn, v, project, net, modifier)
-        net.id == "threads" -> ThreadsPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
-        net.id == "bluesky" -> BlueskyPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
-        net.id == "instagram" -> InstagramPreview(conn, v, project, modifier)
-        net.id == "facebook" -> FacebookPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier)
+        v.format == "article" -> ArticlePreview(conn, v, project, net, modifier, open)
+        net.id == "threads" -> ThreadsPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier, open)
+        net.id == "bluesky" -> BlueskyPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier, open)
+        net.id == "instagram" -> InstagramPreview(conn, v, project, modifier, open)
+        net.id == "facebook" -> FacebookPreview(conn, v, project, whenText(v.effectiveScheduledAt ?: p.scheduledAt), modifier, open)
         net.id == "hackernews" -> HackerNewsPreview(v, project, modifier)
-        net.id == "devto" -> ArticlePreview(conn, v, project, net, modifier)
+        net.id == "devto" -> ArticlePreview(conn, v, project, net, modifier, open)
         net.id == "telegram" -> Box(modifier.clip(shape).background(Brush.verticalGradient(listOf(Color(0xFFCFE3F1), Color(0xFFB9D7C4)))).padding(12.dp)) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color.White)) {
-                if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(170.dp))
+                if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(170.dp).then(open))
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(v.account?.name ?: project, style = Type.caption.copy(fontWeight = FontWeight.SemiBold), color = net.color)
                     PostText(v, style = Type.bodyMedium, color = Color(0xFF16181C), link = Color(0xFF168ACD))
@@ -576,7 +610,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
             }
         }
         net.id == "dzen" -> Column(modifier.clip(shape).background(Kit.colors.card).border(1.dp, Kit.colors.border, shape)) {
-            if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(180.dp))
+            if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(180.dp).then(open))
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(v.currentRevision?.title ?: plainText(v.content).substringBefore(". "), style = Kit.typography.h4.copy(fontWeight = FontWeight.Bold))
                 Text(plainText(v.content).substringAfter(". ", ""), style = Type.bodyMedium, color = Kit.colors.mutedForeground, maxLines = 6, overflow = TextOverflow.Ellipsis)
@@ -595,7 +629,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                 }
             }
             PostText(v, style = Type.bodyMedium, color = Kit.colors.foreground, link = Op.colors.brandText)
-            if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(10.dp)))
+            if (pic != null) RemoteImage(conn, pic.url, Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(10.dp)).then(open))
         }
         else -> Column(modifier.clip(shape).background(Kit.colors.card).border(1.dp, Kit.colors.border, shape)) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -606,7 +640,7 @@ fun NetPreview(conn: String, p: Publication, v: Variant, modifier: Modifier = Mo
                 }
             }
             PostText(v, Modifier.padding(horizontal = 14.dp), Type.bodyMedium, Kit.colors.foreground, Op.colors.brandText)
-            if (pic != null) RemoteImage(conn, pic.url, Modifier.padding(14.dp).fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp)))
+            if (pic != null) RemoteImage(conn, pic.url, Modifier.padding(14.dp).fillMaxWidth().height(170.dp).clip(RoundedCornerShape(10.dp)).then(open))
             Row(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp, top = if (pic == null) 14.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 listOf(Lucide.Heart, Lucide.MessageCircle, Lucide.Share2).forEach { Icon(it, null, size = 20.dp, tint = Kit.colors.mutedForeground) }
             }
@@ -638,7 +672,7 @@ private fun PreviewAll(r: Route.Pub, p: Publication) {
                 val v = p.variants[i]
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     head(v)
-                    NetPreview(r.conn, p, v, Modifier.fillMaxWidth())
+                    NetPreview(r.conn, p, v, Modifier.fillMaxWidth(), onPicture = { app.go(r.copy(net = v.id, view = "picture", media = it.id)) })
                     Button(tr("Открыть вариант"), onClick = { app.go(r.copy(net = v.id, view = null)) }, variant = ButtonVariant.Outline, modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -649,7 +683,7 @@ private fun PreviewAll(r: Route.Pub, p: Publication) {
             p.variants.forEach { v ->
                 Column(Modifier.width(if (v.tall()) 250.dp else 340.dp).mark("col:${v.id}").tap(RoundedCornerShape(16.dp), hover = false) { app.go(r.copy(net = v.id, view = null)) }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     head(v)
-                    NetPreview(r.conn, p, v, Modifier.fillMaxWidth())
+                    NetPreview(r.conn, p, v, Modifier.fillMaxWidth(), onPicture = { app.go(r.copy(net = v.id, view = "picture", media = it.id)) })
                 }
             }
         }
