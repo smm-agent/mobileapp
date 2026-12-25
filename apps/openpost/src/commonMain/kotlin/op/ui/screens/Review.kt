@@ -91,6 +91,7 @@ import openpost.data.Variant
 import openpost.data.approve
 import openpost.data.noteCounts
 import openpost.data.openNoteCount
+import openpost.data.openQuestions
 import openpost.data.reject
 import openpost.data.requestChanges
 import openpost.data.revokeApproval
@@ -215,6 +216,8 @@ fun ReviewScreen(r: Route.Review) {
     val store = LocalStore.current
     val share = rememberLinkSharer { app.toast(tr("Ссылка скопирована")) }
     val q = rememberLoad(r.conn, r.project) { store.client.reviewQueue(r.conn, r.project) }
+    // What an agent asks waits for the person too, though there is nothing to approve yet.
+    val questions = rememberLoad(r.conn, r.project, "questions") { store.client.openQuestions(r.conn, r.project) }
     // Longest-waiting first: what has waited the most is the most urgent; variants without a date go last.
     val all = q.value?.groups.orEmpty().flatMap { g -> g.variants.filter { it.status == "pending_review" }.map { g.publication to it } }
         .sortedBy { (_, v) -> v.waitingSince?.let(::parseIsoMs) ?: Long.MAX_VALUE }
@@ -225,6 +228,7 @@ fun ReviewScreen(r: Route.Review) {
         Top(tr("Согласование"), if (all.isEmpty()) null else plural(all.size, "вариант ждёт решения", "варианта ждут решения", "вариантов ждут решения", "variant awaits your decision", "variants await your decision")) {
             RoundKey(Lucide.Share2, tr("Поделиться"), "link") { share(shareLink(store, r), tr("Согласование")) }
         }
+        QuestionsPanel(r.conn, r.project, questions.value.orEmpty())
         Loads(q) {
             if (all.isNotEmpty()) ChipRow {
                 listOf(null to tr("Все"), "post" to tr("Посты"), "video" to tr("Видео"), "story" to tr("Сторис")).forEach { (key, label) ->

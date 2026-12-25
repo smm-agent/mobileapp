@@ -62,6 +62,7 @@ import op.ui.parts.RoundKey
 import op.ui.parts.Thumb
 import op.ui.parts.plainText
 import openpost.data.Task
+import openpost.data.TaskQuestion
 import openpost.data.Variant
 import openpost.data.calendar
 import openpost.data.openQuestions
@@ -114,20 +115,7 @@ fun HomeScreen(conn: String, projectId: String) {
                 )
             }
         }
-        questions.value?.takeIf { it.isNotEmpty() }?.let { list ->
-            Panel(title = tr("Вопросы агентов"), flush = true) {
-                list.forEachIndexed { i, q ->
-                    if (i > 0) RowLine(inset = 58.dp)
-                    Row(Modifier.fillMaxWidth().opMark("question:${q.id}").opTap { app.go(Route.Task(conn, projectId, q.taskId)) }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        IconTile(Lucide.MessageCircle, Tone.Warn, size = 30.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(q.question, style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(q.task?.title ?: "", style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
+        QuestionsPanel(conn, projectId, questions.value.orEmpty())
         val agents: @Composable () -> Unit = {
             Panel(title = tr("Сейчас делают агенты"), flush = true) {
                 val list = running.value?.items.orEmpty()
@@ -159,6 +147,25 @@ fun HomeScreen(conn: String, projectId: String) {
         val events = store.notices[conn].orEmpty().filter { it.projectId == projectId }.take(8)
         Notices(tr("Последние события"), events, tr("Событий пока нет"), sub = { ago(it.createdAt, kotlin.time.Clock.System.now().toEpochMilliseconds()) }) {
             app.go(noticeRoute(conn, it))
+        }
+    }
+}
+
+/** The agents' open questions, on the home and above the review queue: a tap opens the task, where it is answered. */
+@Composable
+internal fun QuestionsPanel(conn: String, projectId: String, list: List<TaskQuestion>) {
+    if (list.isEmpty()) return
+    val app = LocalApp.current
+    Panel(Modifier.mark("questions"), title = tr("Вопросы агентов"), flush = true) {
+        list.forEachIndexed { i, q ->
+            if (i > 0) RowLine(inset = 58.dp)
+            Row(Modifier.fillMaxWidth().opMark("question:${q.id}").opTap { app.go(Route.Task(conn, projectId, q.taskId)) }.padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconTile(Lucide.MessageCircle, Tone.Warn, size = 30.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(q.question, style = Type.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(q.task?.title ?: "", style = Type.caption, color = Kit.colors.mutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
